@@ -11,6 +11,39 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { UserProfile } from "@/components/user-profile";
 import { cn } from "@/lib/utils";
 
+function BrandMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="brand-berry" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#7f8dd8" />
+          <stop offset="0.42" stopColor="#414da3" />
+          <stop offset="1" stopColor="#1c2350" />
+        </linearGradient>
+        <linearGradient id="brand-leaf" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#74a828" />
+          <stop offset="0.55" stopColor="#90c030" />
+          <stop offset="1" stopColor="#a8d43f" />
+        </linearGradient>
+      </defs>
+      <circle cx="12.8" cy="20.2" r="11.4" fill="url(#brand-berry)" />
+      <ellipse
+        cx="8.4"
+        cy="15.2"
+        rx="4.3"
+        ry="2.9"
+        fill="#ffffff"
+        opacity="0.34"
+        transform="rotate(-38 8.4 15.2)"
+      />
+      <path
+        d="M18.0 12.6 C20.7 5.6 25.6 1.2 31.2 0.4 C30.7 6.8 26.4 11.4 18.0 12.6 Z"
+        fill="url(#brand-leaf)"
+      />
+    </svg>
+  );
+}
+
 export function AppTopbar() {
   const { collapsed, toggle, mobileOpen, setMobileOpen } = useSidebar();
   const { setOpen: openPalette } = useCommandPalette();
@@ -35,9 +68,9 @@ export function AppTopbar() {
           <Link
             href="/documents"
             aria-label="Gumijagoda"
-            className="text-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
-            🫐
+            <BrandMark className="size-6" />
           </Link>
         ) : (
           <Link

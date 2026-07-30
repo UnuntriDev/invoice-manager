@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "🫐 Gumijagody - zarządzanie fakturami",
+  title: "Gumijagody - zarządzanie fakturami",
   description: "System zarządzania fakturami dla Gumijagoda Sp. z o.o.",
 };
 

@@ -75,5 +75,6 @@ next-env.d.ts
 .claude/
 .codex/
 .railway/
+docs/superpowers/
 AGENTS.md
 CLAUDE.md

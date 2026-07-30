@@ -76,7 +76,7 @@ export function Notifications() {
             </div>
           </div>
           <div className="my-1 h-px bg-border" />
-          <div className="max-h-80 overflow-y-auto">
+          <div className="max-h-80 overflow-x-hidden overflow-y-auto">
             {notifications.length === 0 ? (
               <div className="py-6 text-center text-sm text-muted-foreground">
                 Brak powiadomień

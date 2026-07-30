@@ -197,7 +197,7 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && handleClose()}>
-      <SheetContent className="w-[500px] gap-0 overflow-y-auto sm:max-w-lg">
+      <SheetContent className="w-[500px] gap-0 overflow-x-hidden overflow-y-auto sm:max-w-lg">
         <SheetHeader className="border-b px-5 py-4 pr-14">
           <SheetTitle className="whitespace-nowrap text-lg font-semibold tracking-tight">
             {editDocument ? "Edytuj dokument" : "Dodaj dokument"}

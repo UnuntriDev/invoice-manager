@@ -536,7 +536,7 @@ export function DocumentPreview({
           />
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-5">
           {detailQuery.isLoading && (
             <div className="space-y-3" aria-label="Ładowanie szczegółów dokumentu">
               <Skeleton className="h-20 w-full" />

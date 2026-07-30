@@ -154,7 +154,7 @@ function CommandPaletteDialog({
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
-        <div ref={listRef} className="max-h-72 overflow-y-auto p-1">
+        <div ref={listRef} className="max-h-72 overflow-x-hidden overflow-y-auto p-1">
           {filtered.length === 0 && (
             <div className="py-6 text-center text-sm text-muted-foreground">
               Nie znaleziono wyników.

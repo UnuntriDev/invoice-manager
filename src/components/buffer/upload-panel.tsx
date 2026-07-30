@@ -217,7 +217,7 @@ export function UploadPanel() {
         Wgraj plik
       </Button>
       <Dialog open={open} onOpenChange={(v) => { if (!v) resetAndClose(); else setOpen(true); }}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[85vh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Upload dokumentu</DialogTitle>
           </DialogHeader>

@@ -192,7 +192,7 @@ export function ColumnConfigDialog() {
         Kolumny
       </Button>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[80vh] overflow-x-hidden overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Konfiguracja kolumn</DialogTitle>
         </DialogHeader>

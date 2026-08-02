@@ -30,7 +30,10 @@ import {
 } from "@/lib/hooks/use-documents";
 import { toast } from "sonner";
 import type { DocumentRow } from "./document-columns";
-import { documentFormSchema, type DocumentUpdate } from "@/lib/validators/schemas";
+import {
+  documentFormSchema,
+  type DocumentFormValues,
+} from "@/lib/validators/schemas";
 import type { z } from "zod";
 import {
   calculateGrossFromRate,
@@ -107,7 +110,7 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
     control,
     reset,
     formState: { errors },
-  } = useForm<FormValues, unknown, DocumentUpdate>({
+  } = useForm<FormValues, unknown, DocumentFormValues>({
     resolver: zodResolver(documentFormSchema),
   });
 
@@ -174,10 +177,15 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
     }
   }, [editDocument, reset]);
 
-  async function onSubmit(values: DocumentUpdate) {
+  async function onSubmit(values: DocumentFormValues) {
     try {
       if (editDocument) {
-        await updateDoc.mutateAsync({ id: editDocument.id, data: values });
+        // Wersja rekordu wczytanego do formularza. Serwer odrzuci zapis, jeśli
+        // dokument zmienił się od czasu otwarcia edycji.
+        await updateDoc.mutateAsync({
+          id: editDocument.id,
+          data: { ...values, expectedUpdatedAt: editDocument.updatedAt },
+        });
         toast.success("Dokument zaktualizowany");
         addNotification({ title: "Dokument zaktualizowany", description: values.invoiceNumber ?? "" });
       } else {

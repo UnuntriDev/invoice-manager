@@ -15,8 +15,12 @@ import type {
 export interface DocumentPage {
   items: DocumentRow[];
   nextCursor: string | null;
-  /** Łączna liczba dokumentów pasujących do filtrów (wszystkie strony). */
-  total: number;
+  /**
+   * Łączna liczba dokumentów pasujących do filtrów (wszystkie strony).
+   * Serwer liczy ją tylko dla pierwszej strony; dalsze zwracają null, bo wynik
+   * jest ten sam. Klient przechowuje ostatnią znaną wartość.
+   */
+  total: number | null;
 }
 
 export function invalidateDocumentViews(queryClient: QueryClient) {

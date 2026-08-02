@@ -2,6 +2,7 @@ const mockDocument = {
   findMany: jest.fn(),
   count: jest.fn(),
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
   create: jest.fn(),
   delete: jest.fn(),
   updateMany: jest.fn(),
@@ -40,7 +41,9 @@ import {
   DuplicateError,
   deleteDocument,
   listAcceptedDocuments,
+  updateDocument,
 } from "@/lib/services/document.service";
+import { ConflictError } from "@/lib/errors/validation-errors";
 import { documentListQuerySchema } from "@/lib/validators/schemas";
 
 const baseDocData = {
@@ -153,6 +156,17 @@ describe("listAcceptedDocuments", () => {
         orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       })
     );
+  });
+
+  it("skips the count query on pages behind a cursor", async () => {
+    mockDocument.findMany.mockResolvedValue([{ id: "doc-9" }]);
+
+    const result = await listAcceptedDocuments(
+      documentListQuerySchema.parse({ cursor: "cm323456789012345678901234" })
+    );
+
+    expect(mockDocument.count).not.toHaveBeenCalled();
+    expect(result.total).toBeNull();
   });
 
   it("combines registry filters without weakening the accepted status", async () => {
@@ -328,5 +342,44 @@ describe("deleteDocument", () => {
     expect(mockDocument.delete).toHaveBeenCalledWith({ where: { id: "doc-1" } });
     expect(mockAttachmentCleanupTask.upsert).not.toHaveBeenCalled();
     expect(mockProcessAttachmentCleanupTask).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateDocument", () => {
+  const expectedUpdatedAt = "2026-08-02T10:11:12.345Z";
+  const updateData = { ...baseDocData, categoryId: null, expectedUpdatedAt };
+
+  it("writes only when the stored version still matches the loaded one", async () => {
+    mockDocument.updateMany.mockResolvedValue({ count: 1 });
+    mockDocument.findUniqueOrThrow.mockResolvedValue({ id: "doc-1" });
+
+    await expect(updateDocument("doc-1", updateData)).resolves.toEqual({
+      id: "doc-1",
+    });
+
+    expect(mockDocument.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "doc-1", updatedAt: new Date(expectedUpdatedAt) },
+      }),
+    );
+  });
+
+  it("rejects an edit based on a stale version instead of overwriting it", async () => {
+    mockDocument.updateMany.mockResolvedValue({ count: 0 });
+    mockDocument.findUnique.mockResolvedValue({ id: "doc-1" });
+
+    await expect(updateDocument("doc-1", updateData)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(mockDocument.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it("reports a removed document as missing rather than as a conflict", async () => {
+    mockDocument.updateMany.mockResolvedValue({ count: 0 });
+    mockDocument.findUnique.mockResolvedValue(null);
+
+    await expect(updateDocument("doc-1", updateData)).rejects.toMatchObject({
+      code: "P2025",
+    });
   });
 });

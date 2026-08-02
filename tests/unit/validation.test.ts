@@ -134,6 +134,22 @@ describe("central document schemas", () => {
     expect(documentUpdateSchema.safeParse(incomplete).success).toBe(false);
   });
 
+  it("rejects an edit that does not carry the loaded record version", () => {
+    const result = documentUpdateSchema.safeParse({ ...validDocument });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["expectedUpdatedAt"]);
+  });
+
+  it("accepts an edit carrying an ISO record version", () => {
+    const result = documentUpdateSchema.safeParse({
+      ...validDocument,
+      expectedUpdatedAt: "2026-08-02T10:11:12.345Z",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
   it("uses the same financial and date rules for PDF upload", () => {
     const result = pdfUploadSchema.safeParse({
       ...validDocument,

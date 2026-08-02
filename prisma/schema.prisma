@@ -43,6 +43,9 @@ model Contractor {
   updatedAt         DateTime   @updatedAt
 
   @@index([nip])
+  // Wyszukiwarka filtruje po fragmencie nazwy (ILIKE '%fraza%'), czego nie
+  // obsłuży indeks B-tree. Trigramowy GIN wymaga rozszerzenia pg_trgm.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "contractor_name_trgm")
 }
 
 // ---
@@ -119,6 +122,7 @@ model Document {
   @@index([status, issueDate, id])
   @@index([status, dueDate, id])
   @@index([status, createdAt, id])
+  @@index([invoiceNumber(ops: raw("gin_trgm_ops"))], type: Gin, map: "document_invoice_number_trgm")
 }
 
 // Trwały tombstone dla załącznika. Rekord powstaje w tej samej transakcji,

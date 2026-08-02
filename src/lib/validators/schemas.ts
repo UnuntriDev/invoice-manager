@@ -177,7 +177,19 @@ export const documentCreateSchema = z
   })
   .superRefine(validateDocumentValues);
 
-export const documentUpdateSchema = documentFormSchema;
+/**
+ * Edycja wymaga znacznika wersji wczytanego rekordu. Bez niego dwie osoby
+ * otwierające ten sam dokument nadpisywałyby się nawzajem po cichu, a ten,
+ * kto zapisał pierwszy, nie dowiedziałby się, że jego zmiany zniknęły.
+ */
+export const documentUpdateSchema = z
+  .object({
+    ...documentFormFields,
+    expectedUpdatedAt: z.iso.datetime({
+      error: "Brak znacznika wersji dokumentu. Odśwież widok i ponów edycję.",
+    }),
+  })
+  .superRefine(validateDocumentValues);
 
 export const pdfUploadSchema = documentFormSchema;
 
@@ -296,9 +308,9 @@ export const ksefInvoiceSchema = z
     }
   );
 
-export const ksefInvoiceBatchSchema = z
-  .array(ksefInvoiceSchema)
-  .max(1_000, "Batch KSeF może zawierać maksymalnie 1000 dokumentów");
+// Paczka z KSeF nie ma limitu długości ani walidacji zbiorczej: pojedynczy
+// wadliwy rekord nie może odrzucić całego importu, a duże zakresy dat są
+// dzielone na porcje w `importKSeFBatch`.
 
 // --- AKCEPTACJA Z BUFORA ---
 
@@ -336,6 +348,7 @@ export const columnConfigUpdateSchema = z.object({
 
 export type ContractorCreate = z.infer<typeof contractorCreateSchema>;
 export type ManualDocumentCreate = z.infer<typeof manualDocumentCreateSchema>;
+export type DocumentFormValues = z.infer<typeof documentFormSchema>;
 export type DocumentUpdate = z.infer<typeof documentUpdateSchema>;
 export type DocumentListQuery = z.infer<typeof documentListQuerySchema>;
 export type BufferListQuery = z.infer<typeof bufferListQuerySchema>;

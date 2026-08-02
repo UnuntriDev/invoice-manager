@@ -91,6 +91,13 @@ function DocumentsPageContent() {
   const documentsQuery = useDocuments(queryParams);
   const { data: documents, isLoading, isFetching, isError, error } = documentsQuery;
 
+  // Licznik przychodzi tylko z pierwszej strony danego filtra. Kolejne strony
+  // dostają null, więc pamiętamy ostatnią znaną wartość zamiast pokazywać zero.
+  const [knownTotal, setKnownTotal] = useState(0);
+  if (typeof documents?.total === "number" && documents.total !== knownTotal) {
+    setKnownTotal(documents.total);
+  }
+
   const resetPagination = () => {
     setCursorHistory([undefined]);
     setPageIndex(0);
@@ -156,7 +163,7 @@ function DocumentsPageContent() {
           setFilters(nextFilters);
           resetPagination();
         }}
-        resultCount={documents?.total ?? 0}
+        resultCount={knownTotal}
       />
 
       <DocumentDataTable

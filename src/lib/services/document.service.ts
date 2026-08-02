@@ -8,7 +8,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { parseMoney } from "@/lib/money";
 import { processAttachmentCleanupTask } from "@/lib/services/attachment-reconciliation.service";
 import { resolveCategoryFromRules } from "@/lib/services/categorization-rule.service";
-import { DuplicateError } from "@/lib/errors/validation-errors";
+import { ConflictError, DuplicateError } from "@/lib/errors/validation-errors";
 
 export { DuplicateError } from "@/lib/errors/validation-errors";
 
@@ -93,6 +93,9 @@ export async function listAcceptedDocuments(params: DocumentListQuery) {
     { id: params.sortOrder },
   ] as Prisma.DocumentOrderByWithRelationInput[];
 
+  // COUNT(*) z tym samym filtrem kosztuje tyle co całe zapytanie o stronę, a
+  // wynik nie zmienia się między stronami tego samego filtra. Liczymy więc
+  // wyłącznie przy wejściu na pierwszą stronę; kolejne dostają null.
   const [documents, total] = await Promise.all([
     prisma.document.findMany({
       where,
@@ -103,7 +106,7 @@ export async function listAcceptedDocuments(params: DocumentListQuery) {
         : {}),
       select: documentListSelect,
     }),
-    prisma.document.count({ where }),
+    params.cursor ? Promise.resolve(null) : prisma.document.count({ where }),
   ]);
 
   const hasNextPage = documents.length > params.pageSize;
@@ -185,25 +188,50 @@ export async function createDocument(data: ManualDocumentCreate) {
 }
 
 export async function updateDocument(id: string, data: DocumentUpdate) {
-  return prisma.document.update({
-    where: { id },
-    data: {
-      invoiceNumber: data.invoiceNumber,
-      documentTypeId: data.documentTypeId,
-      contractorId: data.contractorId,
-      issueDate: new Date(`${data.issueDate}T00:00:00.000Z`),
-      dueDate: new Date(`${data.dueDate}T00:00:00.000Z`),
-      amountNet: parseMoney(data.amountNet),
-      amountVat: parseMoney(data.amountVat),
-      amountGross: parseMoney(data.amountGross),
-      bankAccountNumber: data.bankAccountNumber || null,
-      categoryId: data.categoryId,
-    },
-    include: {
-      documentType: true,
-      contractor: true,
-      category: true,
-    },
+  const expectedUpdatedAt = new Date(data.expectedUpdatedAt);
+
+  return prisma.$transaction(async (transaction) => {
+    // Warunek wersji siedzi w WHERE, a nie w osobnym odczycie: przy dwóch
+    // równoległych zapisach tylko jeden może trafić w ten sam updatedAt.
+    const result = await transaction.document.updateMany({
+      where: { id, updatedAt: expectedUpdatedAt },
+      data: {
+        invoiceNumber: data.invoiceNumber,
+        documentTypeId: data.documentTypeId,
+        contractorId: data.contractorId,
+        issueDate: new Date(`${data.issueDate}T00:00:00.000Z`),
+        dueDate: new Date(`${data.dueDate}T00:00:00.000Z`),
+        amountNet: parseMoney(data.amountNet),
+        amountVat: parseMoney(data.amountVat),
+        amountGross: parseMoney(data.amountGross),
+        bankAccountNumber: data.bankAccountNumber || null,
+        categoryId: data.categoryId,
+      },
+    });
+
+    if (result.count === 0) {
+      const stillExists = await transaction.document.findUnique({
+        where: { id },
+        select: { id: true },
+      });
+      if (!stillExists) {
+        throw Object.assign(new Error("Nie znaleziono dokumentu"), {
+          code: "P2025",
+        });
+      }
+      throw new ConflictError(
+        "Dokument został zmieniony przez kogoś innego. Odśwież widok i ponów edycję.",
+      );
+    }
+
+    return transaction.document.findUniqueOrThrow({
+      where: { id },
+      include: {
+        documentType: true,
+        contractor: true,
+        category: true,
+      },
+    });
   });
 }
 

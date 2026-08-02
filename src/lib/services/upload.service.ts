@@ -19,6 +19,7 @@ import {
   removeAttachmentIfExists,
   writeAttachment,
 } from "@/lib/storage/attachment-storage";
+import { sanitizeUploadFileName } from "@/lib/storage/attachment-filename";
 import { logAttachmentCleanupError } from "@/lib/storage/attachment-logger";
 import { ValidationError } from "@/lib/errors/validation-errors";
 import { getCompanyNip } from "@/lib/env";
@@ -75,7 +76,10 @@ export async function handleUpload(file: File, overrides?: Record<string, string
     );
   }
   const ext = validatedFile.kind === "xml" ? ".xml" : ".pdf";
-  const { fileName, fileKey } = createAttachmentLocation(ext);
+  const { fileName: generatedName, fileKey } = createAttachmentLocation(ext);
+  // Na dysku plik nadal leży pod losowym `fileKey`. W bazie trzymamy nazwę
+  // widzianą przez użytkownika, żeby pobrany załącznik nie nazywał się UUID-em.
+  const fileName = sanitizeUploadFileName(file.name, ext) ?? generatedName;
 
   if (validatedFile.kind === "xml") {
     return handleXmlUpload(

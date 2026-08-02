@@ -94,6 +94,17 @@ dodać tylko świadomie, jednorazowo, z konsoli Railway.
 curl --fail https://PUBLIC_HOST/api/health
 ```
 
+Odpowiedź zawiera `checks.storage`, które trzeba przeczytać osobno, bo kod HTTP
+zależy wyłącznie od bazy:
+
+| Wartość | Znaczenie |
+| --- | --- |
+| `ok` | `UPLOAD_DIR` ustawiony, katalog zapisywalny |
+| `ephemeral` | brak `UPLOAD_DIR`, załączniki zginą przy kolejnym wdrożeniu |
+| `unavailable` | katalog niezapisywalny, upload będzie zwracał błąd |
+
+Ten sam stan trafia do logu przy starcie kontenera jako `[storage]`.
+
 Następnie wykonać smoke test: upload kosztowego i sprzedażowego XML, upload PDF,
 akceptacja bufora, odczyt rejestru, podgląd pliku, ręczny dokument i ręczne
 uruchomienie harmonogramu. Po restarcie kontenera ponownie sprawdzić załączniki

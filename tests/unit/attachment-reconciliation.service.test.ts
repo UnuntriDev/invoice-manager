@@ -39,6 +39,8 @@ beforeEach(() => {
   mockReconcileAttachmentStorage.mockResolvedValue({
     deletedOrphans: [],
     errors: [],
+    skippedOrphans: [],
+    safetyStop: null,
   });
 });
 
@@ -116,5 +118,35 @@ describe("attachment reconciliation", () => {
       "referenced.pdf",
       "pending-delete.pdf",
     ]);
+  });
+
+  it("reports a halted reconciliation instead of a routine cleanup", async () => {
+    const consoleError = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    mockTransaction.mockResolvedValue([[], []]);
+    mockReconcileAttachmentStorage.mockResolvedValue({
+      deletedOrphans: [],
+      errors: [],
+      skippedOrphans: ["a.pdf", "b.pdf"],
+      safetyStop: {
+        reason: "no-referenced-attachments",
+        candidates: 2,
+        totalFiles: 2,
+      },
+    });
+
+    const result = await reconcileOrphanedAttachments();
+
+    expect(result.deletedOrphans).toEqual([]);
+    expect(consoleError).toHaveBeenCalledWith(
+      "[attachment-reconciliation-halted]",
+      expect.objectContaining({
+        reason: "no-referenced-attachments",
+        candidates: 2,
+        referencedKeys: 0,
+      }),
+    );
+    consoleError.mockRestore();
   });
 });

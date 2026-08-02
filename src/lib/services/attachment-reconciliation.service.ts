@@ -86,7 +86,18 @@ export async function reconcileOrphanedAttachments() {
     );
   }
 
-  if (report.deletedOrphans.length > 0) {
+  if (report.safetyStop) {
+    // Nie kasujemy nic i zostawiamy czytelny ślad: pliki są odzyskiwalne,
+    // usunięte nie byłyby.
+    console.error("[attachment-reconciliation-halted]", {
+      ...report.safetyStop,
+      referencedKeys: referencedKeys.length,
+      hint:
+        report.safetyStop.reason === "no-referenced-attachments"
+          ? "Baza nie zwróciła żadnego załącznika. Sprawdź DATABASE_URL i stan wolumenu przed ręcznym czyszczeniem."
+          : "Nietypowo duży udział osieroconych plików. Zweryfikuj kompletność bazy przed ręcznym czyszczeniem.",
+    });
+  } else if (report.deletedOrphans.length > 0) {
     console.info("[attachment-reconciliation]", {
       deletedOrphans: report.deletedOrphans.length,
       processedCleanupTasks: cleanupTasks.length,

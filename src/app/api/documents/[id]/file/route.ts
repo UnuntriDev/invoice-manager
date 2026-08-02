@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as documentService from "@/lib/services/document.service";
 import { readAttachment } from "@/lib/storage/attachment-storage";
+import { contentDispositionAttachment } from "@/lib/storage/attachment-filename";
 import { logMissingAttachment } from "@/lib/storage/attachment-logger";
 import { validateCuid } from "@/lib/api-utils";
+
+// Typ deklarowany w bazie nie decyduje o nagłówku: wszystko spoza listy
+// serwujemy jako strumień bajtów.
+const SERVED_CONTENT_TYPES = new Set(["application/pdf", "application/xml"]);
 
 export async function GET(
   _request: NextRequest,
@@ -30,13 +35,23 @@ export async function GET(
         { status: 404 }
       );
     }
-    const contentType = document.fileType || "application/octet-stream";
-    const fileName = (document.fileName || "file").replace(/["\r\n]/g, "_");
+
+    const contentType = SERVED_CONTENT_TYPES.has(document.fileType ?? "")
+      ? document.fileType!
+      : "application/octet-stream";
 
     return new NextResponse(new Uint8Array(fileBuffer), {
       headers: {
         "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${fileName}"`,
+        // Podgląd PDF renderuje pdf.js z pobranych bajtów, więc nic nie wymaga
+        // wyświetlania inline. Wymuszony download odbiera XML-owi możliwość
+        // wykonania skryptu przez arkusz XSLT w kontekście naszej domeny.
+        "Content-Disposition": contentDispositionAttachment(
+          document.fileName || "zalacznik",
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {

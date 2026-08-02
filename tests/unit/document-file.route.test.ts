@@ -45,6 +45,45 @@ describe("GET /api/documents/[id]/file", () => {
     );
   });
 
+  it("serves an XML attachment as a download that the browser must not render", async () => {
+    const documentId = "cm12345678901234567890123";
+    mockGetDocument.mockResolvedValue({
+      fileKey: "stored-key.xml",
+      fileName: "Faktura źródłowa.xml",
+      fileType: "application/xml",
+    });
+    mockReadAttachment.mockResolvedValue(Buffer.from("<Faktura />"));
+
+    const response = await GET({} as never, {
+      params: Promise.resolve({ id: documentId }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toContain("attachment");
+    expect(response.headers.get("Content-Disposition")).toContain(
+      "filename*=UTF-8''Faktura%20%C5%BAr%C3%B3d%C5%82owa.xml",
+    );
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toBe(
+      "default-src 'none'; sandbox",
+    );
+  });
+
+  it("falls back to an opaque content type for an unexpected declared type", async () => {
+    mockGetDocument.mockResolvedValue({
+      fileKey: "stored-key.bin",
+      fileName: "payload.svg",
+      fileType: "image/svg+xml",
+    });
+    mockReadAttachment.mockResolvedValue(Buffer.from("<svg />"));
+
+    const response = await GET({} as never, {
+      params: Promise.resolve({ id: "cm12345678901234567890123" }),
+    });
+
+    expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+  });
+
   it("returns 400 for an invalid identifier without reading storage", async () => {
     const response = await GET({} as never, {
       params: Promise.resolve({ id: "doc-1" }),

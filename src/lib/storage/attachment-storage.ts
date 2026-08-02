@@ -1,11 +1,29 @@
 import { randomUUID } from "crypto";
-import { promises as fs, type Dirent } from "fs";
+import { constants as fsConstants, promises as fs, type Dirent } from "fs";
 import path from "path";
+
+/**
+ * Powód wstrzymania kasowania. Reconciler ufa bazie, więc jej niepełny albo
+ * pusty widok (świeży wolumen, zły DATABASE_URL, częściowo odtworzony backup)
+ * zamieniłby każdy istniejący załącznik w osieroconego kandydata.
+ */
+export interface AttachmentSafetyStop {
+  reason: "no-referenced-attachments" | "orphan-share-too-high";
+  candidates: number;
+  totalFiles: number;
+}
 
 export interface AttachmentReconciliationReport {
   deletedOrphans: string[];
   errors: Array<{ fileKey: string; error: unknown }>;
+  skippedOrphans: string[];
+  safetyStop: AttachmentSafetyStop | null;
 }
+
+/** Poniżej tego progu kasowanie jest zbyt małe, by mogło być awarią bazy. */
+export const ORPHAN_SAFETY_FLOOR = 20;
+/** Udział osieroconych plików, powyżej którego kasowanie wygląda na awarię. */
+export const MAX_ORPHAN_SHARE = 0.5;
 
 function getUploadRoot(): string {
   return path.resolve(
@@ -50,6 +68,37 @@ export function resolveAttachmentPath(fileKey: string): string {
   }
 
   return resolved;
+}
+
+export interface AttachmentStorageStatus {
+  writable: boolean;
+  /**
+   * UPLOAD_DIR nieustawiony. Katalog leży wtedy w warstwie obrazu, więc każdy
+   * redeploy kasuje wszystkie załączniki. Aplikacja nie odróżni tego od
+   * poprawnie zamontowanego wolumenu inaczej niż po jawnej konfiguracji.
+   */
+  ephemeralRoot: boolean;
+  error?: string;
+}
+
+/**
+ * Sprawdza katalog uploadów bez tworzenia plików: probe zostawiony w katalogu
+ * wyglądałby dla reconcilera jak osierocony załącznik.
+ */
+export async function getAttachmentStorageStatus(): Promise<AttachmentStorageStatus> {
+  const ephemeralRoot = !process.env.UPLOAD_DIR;
+  try {
+    const uploadRoot = getUploadRoot();
+    await fs.mkdir(/* turbopackIgnore: true */ uploadRoot, { recursive: true });
+    await fs.access(/* turbopackIgnore: true */ uploadRoot, fsConstants.W_OK);
+    return { writable: true, ephemeralRoot };
+  } catch (error) {
+    return {
+      writable: false,
+      ephemeralRoot,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 export function createAttachmentLocation(extension: ".pdf" | ".xml") {
@@ -109,6 +158,8 @@ export async function reconcileAttachmentStorage(
   const report: AttachmentReconciliationReport = {
     deletedOrphans: [],
     errors: [],
+    skippedOrphans: [],
+    safetyStop: null,
   };
   const referenced = new Set<string>();
   for (const fileKey of referencedFileKeys) {
@@ -131,13 +182,33 @@ export async function reconcileAttachmentStorage(
     throw error;
   }
 
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
+  // Najpierw pełna lista kandydatów, dopiero potem decyzja. Kasowanie w locie
+  // uniemożliwiłoby ocenę skali operacji, zanim pierwsze pliki znikną.
+  const files = entries.filter((entry) => entry.isFile());
+  const candidates: string[] = [];
+  for (const entry of files) {
     const fileKey = entry.name;
     if (referenced.has(fileKey)) continue;
-
     try {
-      if (!(await isOlderThan(fileKey, cutoff))) continue;
+      if (await isOlderThan(fileKey, cutoff)) candidates.push(fileKey);
+    } catch (error) {
+      report.errors.push({ fileKey, error });
+    }
+  }
+
+  const safetyStop = detectSafetyStop(
+    candidates.length,
+    files.length,
+    referenced.size,
+  );
+  if (safetyStop) {
+    report.safetyStop = safetyStop;
+    report.skippedOrphans = candidates;
+    return report;
+  }
+
+  for (const fileKey of candidates) {
+    try {
       if (await removeAttachmentIfExists(fileKey)) {
         report.deletedOrphans.push(fileKey);
       }
@@ -147,4 +218,26 @@ export async function reconcileAttachmentStorage(
   }
 
   return report;
+}
+
+function detectSafetyStop(
+  candidates: number,
+  totalFiles: number,
+  referencedCount: number,
+): AttachmentSafetyStop | null {
+  if (candidates === 0) return null;
+
+  // Baza nie zna ani jednego załącznika, a na dysku leżą pliki.
+  if (referencedCount === 0) {
+    return { reason: "no-referenced-attachments", candidates, totalFiles };
+  }
+
+  if (
+    candidates >= ORPHAN_SAFETY_FLOOR &&
+    candidates > totalFiles * MAX_ORPHAN_SHARE
+  ) {
+    return { reason: "orphan-share-too-high", candidates, totalFiles };
+  }
+
+  return null;
 }

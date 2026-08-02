@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useKSeFetch } from "@/lib/hooks/use-documents";
 import { ksefFetchSchema } from "@/lib/validators/schemas";
 import { formatZonedIsoDate } from "@/lib/cron/timezone";
+import { pluralizePl } from "@/lib/pluralize";
 import { useNotifications } from "@/components/notification-context";
 
 export function KSeFetchPanel() {
@@ -47,16 +48,32 @@ export function KSeFetchPanel() {
       const result = await fetchKSeF.mutateAsync({ dateFrom, dateTo, type });
       const importedN = result.imported;
       const skippedN = result.skipped;
-      if (importedN === 0 && skippedN === 0) {
+      const rejectedN = result.rejected ?? 0;
+      const rejectLabel = `${rejectedN} ${pluralizePl(rejectedN, ["fakturę", "faktury", "faktur"])}`;
+      if (importedN === 0 && skippedN === 0 && rejectedN === 0) {
         toast.success("Brak nowych faktur");
       } else {
         const importLabel = importedN === 1 ? "fakturę" : importedN >= 2 && importedN <= 4 ? "faktury" : "faktur";
         const skipLabel = skippedN === 1 ? "duplikat" : skippedN >= 2 && skippedN <= 4 ? "duplikaty" : "duplikatów";
         const title = importedN > 0 ? `Pobrano ${importedN} ${importLabel} do bufora` : `Pominięto ${skippedN} ${skipLabel}`;
-        const desc = importedN > 0 && skippedN > 0 ? `Pominięto ${skippedN} ${skipLabel}` : undefined;
-        toast.success(title, { description: desc });
+        const details = [
+          importedN > 0 && skippedN > 0 ? `Pominięto ${skippedN} ${skipLabel}` : null,
+          rejectedN > 0 ? `Odrzucono ${rejectLabel} z błędnymi danymi` : null,
+        ].filter(Boolean);
+        const desc = details.length > 0 ? details.join(". ") : undefined;
+        if (rejectedN > 0) {
+          toast.warning(title, { description: desc });
+        } else {
+          toast.success(title, { description: desc });
+        }
         if (importedN > 0) {
           addNotification({ title: `KSeF: pobrano ${importedN} ${importLabel}`, description: `Zakres: ${dateFrom} – ${dateTo}` });
+        }
+        if (rejectedN > 0) {
+          addNotification({
+            title: `KSeF: odrzucono ${rejectLabel}`,
+            description: `Nieprawidłowe dane w źródle. Zakres: ${dateFrom} – ${dateTo}`,
+          });
         }
       }
       setOpen(false);

@@ -24,6 +24,7 @@ const successResult = {
   total: 1,
   imported: 1,
   skipped: 0,
+  rejected: 0,
 };
 
 const dependencies = {

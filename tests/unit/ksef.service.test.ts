@@ -28,6 +28,7 @@ jest.mock("@/lib/prisma", () => ({
 import {
   fetchFromKSeF,
   importKSeFBatch,
+  KSEF_IMPORT_CHUNK_SIZE,
 } from "@/lib/services/ksef.service";
 
 const params = {
@@ -112,6 +113,7 @@ describe("importKSeFBatch", () => {
       total: 2,
       imported: 2,
       skipped: 0,
+      rejected: 0,
     });
     expect(mockTransaction).toHaveBeenCalledTimes(1);
     expect(mockDocumentCreateMany).toHaveBeenCalledWith(
@@ -208,12 +210,14 @@ describe("importKSeFBatch", () => {
       total: 1,
       imported: 1,
       skipped: 0,
+      rejected: 0,
     });
     expect(second).toEqual({
       success: true,
       total: 1,
       imported: 0,
       skipped: 1,
+      rejected: 0,
     });
   });
 
@@ -265,12 +269,14 @@ describe("importKSeFBatch", () => {
       total: 3,
       imported: 1,
       skipped: 2,
+      rejected: 0,
     });
     expect(mockContractorUpsert).toHaveBeenCalledTimes(1);
     expect(mockDocumentCreateMany.mock.calls[0][0].data).toHaveLength(1);
   });
 
-  it("rejects invalid invoice data before opening a transaction", async () => {
+  it("fails without opening a transaction when every invoice is invalid", async () => {
+    const consoleWarn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
     const invalidInvoice = invoice({ ksefNumber: "" });
 
     const result = await importKSeFBatch([invalidInvoice], params);
@@ -280,6 +286,98 @@ describe("importKSeFBatch", () => {
       error: "KSeF zwrócił nieprawidłowe dane: Numer KSeF jest wymagany",
     });
     expect(mockTransaction).not.toHaveBeenCalled();
+    consoleWarn.mockRestore();
+  });
+
+  it("imports the valid invoices and reports the rejected ones", async () => {
+    const consoleWarn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await importKSeFBatch(
+      [
+        invoice(),
+        invoice({
+          ksefNumber: "1234567890-01-100002",
+          invoiceNumber: "FV/2026/07/002",
+          seller: { nip: "1234567890", name: "Zły NIP Sp. z o.o." },
+        }),
+        invoice({
+          ksefNumber: "1234567890-01-100003",
+          invoiceNumber: "FV/2026/07/003",
+          seller: { nip: "5261040828", name: "CukroPol S.A." },
+        }),
+      ],
+      params
+    );
+
+    expect(result).toEqual({
+      success: true,
+      total: 3,
+      imported: 2,
+      skipped: 0,
+      rejected: 1,
+    });
+    expect(mockDocumentCreateMany.mock.calls[0][0].data).toHaveLength(2);
+    expect(consoleWarn).toHaveBeenCalledWith(
+      "[KSeF] Pominięto faktury odrzucone przez walidację",
+      expect.objectContaining({
+        rejected: [
+          { reference: "1234567890-01-100002", message: "Nieprawidłowy NIP" },
+        ],
+      })
+    );
+    consoleWarn.mockRestore();
+  });
+
+  it("splits a batch larger than the chunk size into separate transactions", async () => {
+    const size = KSEF_IMPORT_CHUNK_SIZE + 5;
+    const batch = Array.from({ length: size }, (_, index) =>
+      invoice({
+        ksefNumber: `1234567890-01-${String(index).padStart(6, "0")}`,
+        invoiceNumber: `FV/2026/07/${String(index).padStart(3, "0")}`,
+      })
+    );
+
+    const result = await importKSeFBatch(batch, params);
+
+    expect(result).toEqual({
+      success: true,
+      total: size,
+      imported: size,
+      skipped: 0,
+      rejected: 0,
+    });
+    expect(mockTransaction).toHaveBeenCalledTimes(2);
+    expect(mockDocumentCreateMany.mock.calls[0][0].data).toHaveLength(
+      KSEF_IMPORT_CHUNK_SIZE
+    );
+    expect(mockDocumentCreateMany.mock.calls[1][0].data).toHaveLength(5);
+  });
+
+  it("keeps committed chunks when a later chunk fails", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const size = KSEF_IMPORT_CHUNK_SIZE + 5;
+    const batch = Array.from({ length: size }, (_, index) =>
+      invoice({
+        ksefNumber: `1234567890-01-${String(index).padStart(6, "0")}`,
+        invoiceNumber: `FV/2026/07/${String(index).padStart(3, "0")}`,
+      })
+    );
+    mockDocumentCreateMany
+      .mockImplementationOnce(async ({ data }: { data: unknown[] }) => ({
+        count: data.length,
+      }))
+      .mockImplementationOnce(async () => {
+        throw new Error("database rejected the second chunk");
+      });
+
+    const result = await importKSeFBatch(batch, params);
+
+    expect(result).toEqual({
+      success: false,
+      error: `Import z KSeF przerwany po zapisaniu ${KSEF_IMPORT_CHUNK_SIZE} z ${size} dokumentów. Pozostałe zostaną pobrane przy kolejnym uruchomieniu.`,
+    });
+    expect(mockTransaction).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
   });
 });
 

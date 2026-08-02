@@ -7,6 +7,17 @@ import {
   WhitelistApiError,
 } from "@/lib/services/whitelist.service";
 import { successResponse } from "@/lib/api-utils";
+import { createRateLimiter } from "@/lib/rate-limit";
+
+// Trasa jest publiczna i sięga do zewnętrznego API z dziennym limitem, więc
+// bez tego jeden klient mógłby wyczerpać budżet całej instancji. Próg jest
+// wyraźnie powyżej tempa pracy formularza kontrahenta.
+const lookupRateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000 });
+
+function clientKey(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  return forwarded?.split(",")[0]?.trim() || "unknown";
+}
 
 function whitelistErrorResponse(error: unknown) {
   if (error instanceof WhitelistApiError) {
@@ -24,6 +35,17 @@ function whitelistErrorResponse(error: unknown) {
  * GET /api/contractors/lookup?nip=...&account=...→ weryfikacja rachunku na białej liście
  */
 export async function GET(request: NextRequest) {
+  const rateLimit = lookupRateLimiter.check(clientKey(request));
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Zbyt wiele zapytań do wykazu podatników VAT. Odczekaj chwilę." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      },
+    );
+  }
+
   const nip = (request.nextUrl.searchParams.get("nip") ?? "").replace(/[\s-]/g, "");
   const nipCheck = validateNip(nip);
   if (!nipCheck.valid) {

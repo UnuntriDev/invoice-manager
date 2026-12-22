@@ -1,4 +1,5 @@
 import {
+  categorizationRuleUpdateSchema,
   contractorCreateSchema,
   documentCreateSchema,
   documentListQuerySchema,
@@ -74,6 +75,13 @@ describe("money validation and arithmetic", () => {
 
   it("rejects JavaScript numbers at the API boundary", () => {
     expect(moneySchema.safeParse(0.1).success).toBe(false);
+  });
+});
+
+it("leaves fields omitted from a partial update alone", () => {
+  // Domyślne wartości skasowałyby zapisany priorytet.
+  expect(categorizationRuleUpdateSchema.parse({ isActive: false })).toEqual({
+    isActive: false,
   });
 });
 

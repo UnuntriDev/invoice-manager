@@ -88,7 +88,7 @@ export const categoryUpdateSchema = categoryCreateSchema.partial();
 
 // --- REGUŁA AUTO-KATEGORYZACJI ---
 
-export const categorizationRuleCreateSchema = z.object({
+const categorizationRuleFields = z.object({
   pattern: z
     .string()
     .trim()
@@ -98,12 +98,19 @@ export const categorizationRuleCreateSchema = z.object({
     error: "Nieprawidłowe pole dopasowania reguły",
   }),
   categoryId: cuidSchema,
-  priority: z.number().int().min(0).max(1000).default(0),
-  isActive: z.boolean().default(true),
+  priority: z.number().int().min(0).max(1000),
+  isActive: z.boolean(),
 });
 
+export const categorizationRuleCreateSchema = categorizationRuleFields.extend({
+  priority: categorizationRuleFields.shape.priority.default(0),
+  isActive: categorizationRuleFields.shape.isActive.default(true),
+});
+
+// Bez wartości domyślnych: przy częściowej zmianie Zod wstawiłby je w miejsce
+// pominiętych pól i skasował zapisany priorytet.
 export const categorizationRuleUpdateSchema =
-  categorizationRuleCreateSchema.partial();
+  categorizationRuleFields.partial();
 
 export type CategorizationRuleCreate = z.infer<
   typeof categorizationRuleCreateSchema

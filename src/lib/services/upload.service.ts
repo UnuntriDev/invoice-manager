@@ -24,6 +24,7 @@ import { logAttachmentCleanupError } from "@/lib/storage/attachment-logger";
 import { ValidationError } from "@/lib/errors/validation-errors";
 import { getCompanyNip } from "@/lib/env";
 import { importableBankAccount } from "@/lib/validators/iban";
+import { describeLineItems } from "@/lib/category-rules";
 
 export { ValidationError } from "@/lib/errors/validation-errors";
 
@@ -32,7 +33,7 @@ async function persistDocumentWithAttachment<T>(
   buffer: Buffer,
   createRecord: (transaction: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
-  // Plik przed DB: błąd tutaj = brak zapisu w bazie
+  // Najpierw plik: gdy zapis się nie uda, w bazie nic nie powstanie
   await writeAttachment(fileKey, buffer);
 
   try {
@@ -191,6 +192,7 @@ async function handleXmlUpload(
             (await resolveCategoryFromRules(transaction, {
               contractorName: contractor.name,
               invoiceNumber: parsed.invoiceNumber,
+              description: describeLineItems(parsed.lineItems),
             })),
           source: "UPLOAD",
           status: "BUFFER",

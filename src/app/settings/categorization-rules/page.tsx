@@ -98,7 +98,7 @@ function CategorizationRulesPageContent() {
   const [deleteTarget, setDeleteTarget] = useState<Rule | null>(null);
 
   const flatCats = useMemo(
-    () => (categories ? flattenCategories(categories, { prefix: "— " }) : []),
+    () => (categories ? flattenCategories(categories, { prefix: "· " }) : []),
     [categories],
   );
   const categoryItems = useMemo(
@@ -201,6 +201,7 @@ function CategorizationRulesPageContent() {
         Reguły działają tylko wtedy, gdy kontrahent dokumentu nie ma ustawionej
         domyślnej kategorii. Jeśli pasuje kilka reguł, wygrywa ta z wyższym
         priorytetem, a przy równym priorytecie ta z dłuższym słowem kluczowym.
+        Nazwy towarów i usług są znane tylko dla faktur z XML i KSeF.
       </p>
 
       {isLoading ? (

@@ -8,7 +8,7 @@ import type {
 } from "@/lib/ksef/ksef-client.interface";
 import { ksefInvoiceSchema } from "@/lib/validators/schemas";
 import { parseMoney } from "@/lib/money";
-import { matchCategorizationRule } from "@/lib/category-rules";
+import { describeLineItems, matchCategorizationRule } from "@/lib/category-rules";
 
 /**
  * Import idzie porcjami, każda w osobnej transakcji. Szeroki zakres dat nie
@@ -94,7 +94,6 @@ function removeBatchDuplicates(invoices: KSeFInvoice[], isCost: boolean) {
     const counterparty = getCounterparty(invoice, isCost);
     const businessKey = JSON.stringify([invoice.invoiceNumber, counterparty.nip]);
 
-    // Deduplikacja: ksefNumber (główny) + invoiceNumber+NIP (biznesowy)
     if (
       seenKsefNumbers.has(invoice.ksefNumber) ||
       seenBusinessKeys.has(businessKey)
@@ -191,6 +190,7 @@ async function importInvoiceChunk(
             matchCategorizationRule(rules, {
               contractorName: counterparty.name,
               invoiceNumber: invoice.invoiceNumber,
+              description: describeLineItems(invoice.lineItems),
             }),
           source: "KSEF" as const,
           ksefNumber: invoice.ksefNumber,
@@ -199,7 +199,6 @@ async function importInvoiceChunk(
         };
       });
 
-      // ON CONFLICT DO NOTHING (ksefNumber + klucz biznesowy)
       const created = await tx.document.createMany({
         data: documents,
         skipDuplicates: true,

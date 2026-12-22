@@ -8,18 +8,22 @@ import {
 } from "@/lib/services/document.service";
 
 export async function listBufferDocuments(params: BufferListQuery) {
-  const documents = await prisma.document.findMany({
-    where: { status: "BUFFER" },
-    select: documentListSelect,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: params.pageSize + 1,
-    ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),
-  });
+  const [documents, total] = await Promise.all([
+    prisma.document.findMany({
+      where: { status: "BUFFER" },
+      select: documentListSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: params.pageSize + 1,
+      ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),
+    }),
+    prisma.document.count({ where: { status: "BUFFER" } }),
+  ]);
   const hasNextPage = documents.length > params.pageSize;
   const items = hasNextPage ? documents.slice(0, params.pageSize) : documents;
   return {
     items,
     nextCursor: hasNextPage ? items.at(-1)?.id ?? null : null,
+    total,
   };
 }
 

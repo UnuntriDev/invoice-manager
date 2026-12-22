@@ -111,7 +111,7 @@ React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma O
 |--------|---------|----------|
 | Obieg dokumentów | Status BUFFER/ACCEPTED na jednej tabeli | Jedno źródło prawdy zamiast duplikacji |
 | KSeF | Interfejs `IKSeFClient` | Prawdziwy klient zastąpi przykładowego bez zmian w imporcie |
-| Idempotencja importu | `ksefNumber` + `invoiceNumber+NIP` + `skipDuplicates` | Trzy warstwy ochrony przed duplikatami |
+| Duplikaty | Numer KSeF oraz numer faktury, kontrahent i kierunek | Import można powtórzyć, a faktura kosztowa i sprzedażowa mogą mieć ten sam numer |
 | Akceptacja bufora | `SELECT ... FOR UPDATE` + weryfikacja count | Atomowa akceptacja wielu dokumentów |
 | Harmonogram | Rozproszony lease z heartbeat i TTL | Bezpieczna współbieżność wielu instancji |
 | Kwoty | decimal.js, brutto = netto + VAT w schemacie Zod | Brak błędów zaokrągleń float |
@@ -126,7 +126,8 @@ React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma O
   podatników VAT Ministerstwa Finansów (`wl-api.mf.gov.pl`), który nie wymaga klucza.
 - **Biała lista VAT.** Przycisk „Zweryfikuj" sprawdza numer rachunku w tym samym wykazie, także
   rachunki wirtualne.
-- **Reguły kategoryzacji.** Słowa kluczowe są szukane w nazwie kontrahenta lub numerze dokumentu.
+- **Reguły kategoryzacji.** Słowa kluczowe są szukane w nazwie kontrahenta, numerze dokumentu
+  albo nazwach towarów i usług (tylko XML i KSeF).
   Pierwszeństwo ma domyślna kategoria kontrahenta, potem reguła o wyższym priorytecie, a przy
   równym priorytecie ta z dłuższą frazą.
 

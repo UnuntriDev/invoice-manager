@@ -24,8 +24,3 @@ export function validateNip(nip: string): { valid: boolean; error?: string } {
 
   return { valid: true };
 }
-
-export function formatNip(nip: string): string {
-  const cleaned = nip.replace(/[\s-]/g, "");
-  return `${cleaned.slice(0, 3)}-${cleaned.slice(3, 6)}-${cleaned.slice(6, 8)}-${cleaned.slice(8, 10)}`;
-}

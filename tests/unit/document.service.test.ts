@@ -12,6 +12,10 @@ const mockContractor = {
   findUnique: jest.fn(),
 };
 
+const mockDocumentType = {
+  findUnique: jest.fn(),
+};
+
 const mockCategorizationRule = {
   findMany: jest.fn(),
 };
@@ -31,6 +35,7 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     document: mockDocument,
     contractor: mockContractor,
+    documentType: mockDocumentType,
     categorizationRule: mockCategorizationRule,
     $transaction: mockTransaction,
   },
@@ -66,17 +71,20 @@ beforeEach(() => {
     async (
       callback: (transaction: {
         document: typeof mockDocument;
+        documentType: typeof mockDocumentType;
         attachmentCleanupTask: typeof mockAttachmentCleanupTask;
       }) => unknown,
     ) =>
       callback({
         document: mockDocument,
+        documentType: mockDocumentType,
         attachmentCleanupTask: mockAttachmentCleanupTask,
       }),
   );
   mockAttachmentCleanupTask.upsert.mockResolvedValue({ id: "cleanup-1" });
   mockProcessAttachmentCleanupTask.mockResolvedValue(true);
   mockDocument.count.mockResolvedValue(0);
+  mockDocumentType.findUnique.mockResolvedValue({ direction: "PAYABLE" });
 });
 
 describe("listAcceptedDocuments", () => {
@@ -232,6 +240,7 @@ describe("createDocument", () => {
         unique_invoice: {
           invoiceNumber: "FV/2026/01/001",
           contractorId: "contractor-1",
+          direction: "PAYABLE",
         },
       },
     });
@@ -297,6 +306,7 @@ describe("deleteDocument", () => {
     mockTransaction.mockImplementationOnce(async (callback) => {
       const result = await callback({
         document: mockDocument,
+        documentType: mockDocumentType,
         attachmentCleanupTask: mockAttachmentCleanupTask,
       });
       expect(mockAttachmentCleanupTask.upsert).toHaveBeenCalledWith(

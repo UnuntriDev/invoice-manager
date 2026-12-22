@@ -37,11 +37,7 @@ export async function deleteCategorizationRule(id: string) {
 
 type RuleClient = Pick<Prisma.TransactionClient, "categorizationRule">;
 
-/**
- * Kategoria dla dokumentu wg reguł słów kluczowych — używana tylko wtedy,
- * gdy kontrahent nie ma domyślnej kategorii. Przyjmuje klienta transakcji,
- * żeby działać spójnie wewnątrz transakcji importu KSeF/uploadu.
- */
+/** Przyjmuje klienta transakcji, żeby import czytał reguły w tej samej transakcji. */
 export async function resolveCategoryFromRules(
   client: RuleClient,
   input: RuleMatchInput,

@@ -1,7 +1,3 @@
-// Dopasowanie reguł auto-kategoryzacji po słowach kluczowych.
-// Reguła "kontrahent → kategoria" (defaultCategoryId) ma zawsze pierwszeństwo;
-// ten matcher jest używany dopiero, gdy kontrahent nie ma domyślnej kategorii.
-
 export type RuleMatchField = "contractorName" | "invoiceNumber" | "description";
 
 export interface MatchableRule {
@@ -17,14 +13,17 @@ export type RuleMatchInput = Partial<Record<RuleMatchField, string | null>>;
 export const ruleMatchFieldLabels: Record<RuleMatchField, string> = {
   contractorName: "Nazwa kontrahenta",
   invoiceNumber: "Numer dokumentu",
-  description: "Opis dokumentu",
+  description: "Nazwa towaru lub usługi",
 };
 
+/** Nazwy pozycji faktury jako jeden tekst do przeszukania. */
+export function describeLineItems(items: Array<{ description: string }>): string {
+  return items.map((item) => item.description).join("\n");
+}
+
 /**
- * Zwraca categoryId pierwszej pasującej aktywnej reguły albo null.
- * Kolejność: wyższy priorytet wygrywa; przy równym priorytecie dłuższy
- * (bardziej specyficzny) wzorzec. Dopasowanie: substring bez rozróżniania
- * wielkości liter w polu wskazanym przez matchField.
+ * Kategoria z pierwszej pasującej reguły. Wygrywa wyższy priorytet, a przy
+ * równym dłuższa fraza. Domyślną kategorię kontrahenta sprawdza wywołujący.
  */
 export function matchCategorizationRule(
   rules: MatchableRule[],

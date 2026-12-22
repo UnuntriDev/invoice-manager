@@ -42,7 +42,7 @@ export interface DocumentsFilterState {
 interface Props {
   filters: DocumentsFilterState;
   onChange: (filters: DocumentsFilterState) => void;
-  /** Łączna liczba dokumentów pasujących do filtrów — licznik w drugim wierszu paska. */
+  /** Liczba dokumentów pasujących do filtrów. */
   resultCount: number;
 }
 
@@ -67,7 +67,7 @@ export function DocumentFilters({ filters, onChange, resultCount }: Props) {
   const categoriesQuery = useCategories();
 
   const flatCategories = useMemo(
-    () => (categoriesQuery.data ? flattenCategories(categoriesQuery.data, { prefix: "— " }) : []),
+    () => (categoriesQuery.data ? flattenCategories(categoriesQuery.data, { prefix: "· " }) : []),
     [categoriesQuery.data],
   );
 
@@ -136,7 +136,7 @@ export function DocumentFilters({ filters, onChange, resultCount }: Props) {
         </span>
       </div>
 
-      {/* Wiersz 1 — pasek kontrolek */}
+      {/* Kontrolki */}
       <div className="flex flex-wrap items-center gap-2.5 p-2.5">
         <div className="relative min-w-[200px] flex-1">
           <Search
@@ -317,7 +317,7 @@ export function DocumentFilters({ filters, onChange, resultCount }: Props) {
         </div>
       </div>
 
-      {/* Wiersz 2 — licznik, chip aktywnych filtrów, konfiguracja kolumn */}
+      {/* Licznik, aktywne filtry i wybór kolumn */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-t px-2.5 py-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="hidden text-sm text-muted-foreground tabular-nums md:inline" aria-live="polite">

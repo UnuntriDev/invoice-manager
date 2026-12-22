@@ -1,6 +1,6 @@
 /**
  * Polska pluralizacja: wybiera formę liczby mnogiej zależnie od liczby.
- * forms = [mianownik l.poj., l.mn. 2–4, l.mn. dopełniacz]
+ * forms = [mianownik l.poj., l.mn. 2-4, l.mn. dopełniacz]
  * np. pluralizePl(1, ["dokument","dokumenty","dokumentów"]) → "dokument"
  *     pluralizePl(3, [...]) → "dokumenty"
  *     pluralizePl(5, [...]) → "dokumentów"

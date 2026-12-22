@@ -13,6 +13,7 @@ import {
   getUploadFileValidationError,
 } from "@/lib/validators/upload";
 import { validateUploadBuffer } from "@/lib/validators/upload-content";
+import { getTypeDirection } from "@/lib/services/document.service";
 import { resolveCategoryFromRules } from "@/lib/services/categorization-rule.service";
 import {
   createAttachmentLocation,
@@ -24,6 +25,7 @@ import { logAttachmentCleanupError } from "@/lib/storage/attachment-logger";
 import { ValidationError } from "@/lib/errors/validation-errors";
 import { getCompanyNip } from "@/lib/env";
 import { importableBankAccount } from "@/lib/validators/iban";
+import { describeLineItems } from "@/lib/category-rules";
 
 export { ValidationError } from "@/lib/errors/validation-errors";
 
@@ -32,7 +34,7 @@ async function persistDocumentWithAttachment<T>(
   buffer: Buffer,
   createRecord: (transaction: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
-  // Plik przed DB: błąd tutaj = brak zapisu w bazie
+  // Najpierw plik: gdy zapis się nie uda, w bazie nic nie powstanie
   await writeAttachment(fileKey, buffer);
 
   try {
@@ -155,6 +157,7 @@ async function handleXmlUpload(
             unique_invoice: {
               invoiceNumber: parsed.invoiceNumber,
               contractorId: contractor.id,
+              direction,
             },
           },
         });
@@ -191,6 +194,7 @@ async function handleXmlUpload(
             (await resolveCategoryFromRules(transaction, {
               contractorName: contractor.name,
               invoiceNumber: parsed.invoiceNumber,
+              description: describeLineItems(parsed.lineItems),
             })),
           source: "UPLOAD",
           status: "BUFFER",
@@ -206,6 +210,7 @@ async function handleXmlUpload(
           data: {
             invoiceNumber: documentData.data.invoiceNumber,
             documentTypeId: documentData.data.documentTypeId,
+            direction,
             contractorId: documentData.data.contractorId,
             issueDate: new Date(
               `${documentData.data.issueDate}T00:00:00.000Z`
@@ -256,11 +261,13 @@ async function handlePdfUpload(buffer: Buffer, fileName: string, fileKey: string
       fileKey,
       buffer,
       async (transaction) => {
+        const direction = await getTypeDirection(transaction, data.documentTypeId);
         const existing = await transaction.document.findUnique({
           where: {
             unique_invoice: {
               invoiceNumber: data.invoiceNumber,
               contractorId: data.contractorId,
+              direction,
             },
           },
         });
@@ -290,6 +297,7 @@ async function handlePdfUpload(buffer: Buffer, fileName: string, fileKey: string
           data: {
             invoiceNumber: data.invoiceNumber,
             documentTypeId: data.documentTypeId,
+            direction,
             contractorId: data.contractorId,
             issueDate: new Date(`${data.issueDate}T00:00:00.000Z`),
             dueDate: new Date(`${data.dueDate}T00:00:00.000Z`),

@@ -16,7 +16,7 @@ export async function processAttachmentCleanupTask(
   fileKey: string,
 ): Promise<boolean> {
   try {
-    // Brak pliku = sukces (idempotentność)
+    // Brak pliku to też sukces
     await removeAttachmentIfExists(fileKey);
     await prisma.attachmentCleanupTask.deleteMany({ where: { fileKey } });
     return true;
@@ -39,7 +39,7 @@ export async function processAttachmentCleanupTask(
         });
       }
     } catch (persistenceError) {
-      // Tombstone zostaje; reconciler ponowi po odzyskaniu DB
+      // Zadanie zostaje w bazie i zostanie ponowione
       logAttachmentCleanupError(
         "retryable-document-attachment-delete-state",
         fileKey,
@@ -51,7 +51,7 @@ export async function processAttachmentCleanupTask(
 }
 
 export async function reconcileOrphanedAttachments() {
-  // Bez DB nie usuwamy ze storage
+  // Najpierw baza: bez jej odpowiedzi nie wolno usuwać plików
   const [documents, cleanupTasks] = await prisma.$transaction([
     prisma.document.findMany({
       where: { fileKey: { not: null } },
@@ -73,7 +73,7 @@ export async function reconcileOrphanedAttachments() {
     ...documents.flatMap((document) =>
       document.fileKey ? [document.fileKey] : [],
     ),
-    // Pending cleanup nie jest orphanem
+    // Pliki czekające na usunięcie mają już swoje zadania
     ...cleanupTasks.map((task) => task.fileKey),
   ];
   const report = await reconcileAttachmentStorage(referencedKeys);

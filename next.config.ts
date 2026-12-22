@@ -3,14 +3,12 @@ import type { NextConfig } from "next";
 const isDevelopment = process.env.NODE_ENV !== "production";
 
 /**
- * `script-src` nie jest tu ścisłe i nie udaje, że jest.
- *
  * `'unsafe-inline'` wymusza App Router, który wstrzykuje payload RSC w tagach
  * `<script>` bez nonce. Nonce wymagałby middleware na każdym żądaniu.
  * `'unsafe-eval'` wymaga pdf.js kompilujący programy fontów przez `new Function`
  * przy renderowaniu podglądu faktury.
  *
- * Realną wartość dają tu pozostałe dyrektywy: `frame-ancestors` (clickjacking),
+ * Chronią pozostałe dyrektywy: `frame-ancestors` (clickjacking),
  * `object-src`, `base-uri` oraz `form-action`, które odcinają wyprowadzenie
  * danych na obcy host nawet przy udanym wstrzyknięciu skryptu.
  */

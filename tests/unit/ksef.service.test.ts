@@ -81,7 +81,10 @@ beforeEach(() => {
 
   mockCategorizationRuleFindMany.mockResolvedValue([]);
   mockRejectedFindMany.mockResolvedValue([]);
-  mockDocumentTypeFindFirst.mockResolvedValue({ id: "cost-type" });
+  mockDocumentTypeFindFirst.mockResolvedValue({
+    id: "cost-type",
+    direction: "PAYABLE",
+  });
   mockContractorUpsert.mockImplementation(
     async ({ where }: { where: { nip: string } }) => ({
       id: `contractor-${where.nip}`,
@@ -145,6 +148,25 @@ describe("importKSeFBatch", () => {
     expect(mockDocumentCreateMany.mock.calls[0][0].data).toEqual([
       expect.objectContaining({ ksefNumber: "new" }),
     ]);
+  });
+
+  it("categorizes an invoice by the name of an item on it", async () => {
+    mockCategorizationRuleFindMany.mockResolvedValue([
+      {
+        pattern: "opakowania",
+        matchField: "description",
+        categoryId: "packaging",
+        priority: 0,
+        isActive: true,
+      },
+    ]);
+
+    await importKSeFBatch([invoice()], params);
+
+    expect(mockDocumentCreateMany.mock.calls[0][0].data[0]).toMatchObject({
+      categoryId: "packaging",
+      direction: "PAYABLE",
+    });
   });
 
   it("rolls back staged writes when one batch element causes a database error", async () => {

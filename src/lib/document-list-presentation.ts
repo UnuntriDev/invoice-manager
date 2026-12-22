@@ -1,8 +1,3 @@
-export function formatBankAccountNumber(value: string | null): string {
-  if (!value) return "—";
-  return value.replace(/\s/g, "").match(/.{1,4}/g)?.join(" ") ?? value;
-}
-
 export function getDocumentEmptyState(hasActiveFilters: boolean) {
   if (hasActiveFilters) {
     return {

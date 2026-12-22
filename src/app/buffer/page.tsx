@@ -54,6 +54,7 @@ import {
 import { KSeFetchPanel } from "@/components/buffer/ksef-fetch-panel";
 import { UploadPanel } from "@/components/buffer/upload-panel";
 import { formatCurrency } from "@/lib/money";
+import { documentsLabel } from "@/lib/pluralize";
 import { formatDocumentDate as formatDate } from "@/lib/dates";
 import { useNotifications } from "@/components/notification-context";
 
@@ -109,12 +110,16 @@ export default function BufferPage() {
     });
   }
 
-  function deselect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
+  function forgetDocuments(ids: string[]) {
+    const removed = new Set(ids);
+    setSelected((prev) => new Set([...prev].filter((id) => !removed.has(id))));
+
+    // Kursor wskazuje dokument z poprzedniej strony. Gdy on zniknął albo
+    // bieżąca strona się opróżniła, wracamy na początek.
+    const onPage = docs.filter((document) => removed.has(document.id)).length;
+    if (onPage === docs.length || onPage < removed.size) {
+      setCursorHistory([null]);
+    }
   }
 
   async function acceptSelected() {
@@ -124,7 +129,7 @@ export default function BufferPage() {
       const result = await acceptDocs.mutateAsync(ids);
       toast.success(`Zaakceptowano ${result.accepted} dokumentów`);
       addNotification({ title: `Zaakceptowano ${result.accepted} dokumentów`, description: "Przeniesiono z bufora do rejestru" });
-      setSelected(new Set());
+      forgetDocuments(ids);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Błąd akceptacji");
     }
@@ -135,7 +140,7 @@ export default function BufferPage() {
       const result = await acceptDocs.mutateAsync([id]);
       toast.success(`Zaakceptowano ${result.accepted} dokument`);
       addNotification({ title: "Zaakceptowano dokument", description: "Przeniesiono z bufora do rejestru" });
-      deselect(id);
+      forgetDocuments([id]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Błąd akceptacji");
     }
@@ -147,7 +152,7 @@ export default function BufferPage() {
       await rejectDoc.mutateAsync(rejectTarget.id);
       toast.success(`Odrzucono dokument ${rejectTarget.invoiceNumber}`);
       addNotification({ title: "Odrzucono dokument", description: rejectTarget.invoiceNumber });
-      deselect(rejectTarget.id);
+      forgetDocuments([rejectTarget.id]);
       setRejectTarget(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Błąd odrzucania");
@@ -171,7 +176,7 @@ export default function BufferPage() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm leading-5 text-muted-foreground" aria-live="polite">
-          {docs.length} dokumentów w buforze · Zaznaczono: {selected.size}
+          {documentsLabel(page?.total ?? 0)} w buforze · Zaznaczono: {selected.size}
         </p>
         <Button
           onClick={acceptSelected}
@@ -320,7 +325,6 @@ export default function BufferPage() {
                   />
                 </TableHead>
                 <TableHead>Numer faktury</TableHead>
-                <TableHead>Typ</TableHead>
                 <TableHead>Kontrahent</TableHead>
                 <TableHead>Data wyst.</TableHead>
                 <TableHead>Termin</TableHead>
@@ -346,8 +350,12 @@ export default function BufferPage() {
                     />
                   </TableCell>
                   <TableCell className="font-mono font-medium">{doc.invoiceNumber}</TableCell>
-                  <TableCell>{doc.documentType.name}</TableCell>
-                  <TableCell>{doc.contractor.name}</TableCell>
+                  <TableCell>
+                    {doc.contractor.name}
+                    <p className="text-xs text-muted-foreground">
+                      {doc.documentType.name}
+                    </p>
+                  </TableCell>
                   <TableCell>{formatDate(doc.issueDate)}</TableCell>
                   <TableCell>{formatDate(doc.dueDate)}</TableCell>
                   <TableCell className="text-right font-mono tabular-nums">

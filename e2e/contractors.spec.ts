@@ -52,7 +52,7 @@ test.describe("Kontrahenci", () => {
     await dialog.getByRole("button", { name: "Dodaj", exact: true }).click();
 
     await expect(page.getByText("Nieprawidłowy NIP", { exact: true })).toBeVisible();
-    // Dialog pozostaje otwarty — rekord nie został utworzony
+    // Dialog pozostaje otwarty: rekord nie został utworzony
     await expect(dialog).toBeVisible();
   });
 });

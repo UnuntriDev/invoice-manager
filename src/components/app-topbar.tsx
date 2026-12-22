@@ -8,7 +8,6 @@ import { useSidebar } from "@/components/sidebar-context";
 import { useCommandPalette } from "@/components/command-palette";
 import { Notifications } from "@/components/notifications";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { UserProfile } from "@/components/user-profile";
 import { cn } from "@/lib/utils";
 
 function BrandMark({ className }: { className?: string }) {
@@ -132,7 +131,6 @@ export function AppTopbar() {
         <div className="ml-auto flex items-center gap-3">
           <Notifications />
           <ThemeToggle />
-          <UserProfile />
         </div>
       </div>
     </header>

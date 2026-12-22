@@ -1,9 +1,10 @@
 # Deployment produkcyjny
 
-Repozytorium zawiera gotowy profil `docker-compose.production.yml`, ale nie
-zawiera poświadczeń ani fikcyjnego publicznego URL. Samo utworzenie publicznej
-usługi wymaga dostępu do wybranej platformy i jest oznaczone w raporcie napraw
-jako `BLOCKED_EXTERNAL`.
+Repozytorium zawiera profil `docker-compose.production.yml`. Poświadczenia trzeba
+podać samodzielnie.
+
+Aplikacja nie ma logowania. Nie wystawiaj jej publicznie z prawdziwymi danymi bez
+dodatkowej ochrony, na przykład logowania na reverse proxy.
 
 ## Wymagane zasoby
 
@@ -22,7 +23,7 @@ Wymagane bez wartości domyślnej w profilu produkcyjnym:
 - `KSEF_NIP` i `KSEF_TOKEN`;
 - `CRON_SECRET` (losowy sekret);
 - opcjonalnie `KSEF_ENV` (obecnie obsługiwane i domyślne: `mock`);
-- opcjonalnie `MAX_FILE_SIZE_MB` (1–100, domyślnie 10).
+- opcjonalnie `MAX_FILE_SIZE_MB` (od 1 do 100, domyślnie 10).
 
 `KSEF_NIP` i `KSEF_TOKEN` są wymagane przez profil produkcyjny, ale przy
 aktualnym adapterze `mock` pełnią rolę przygotowania konfiguracji pod przyszłą

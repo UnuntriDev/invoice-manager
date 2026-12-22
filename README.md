@@ -1,14 +1,14 @@
-# Gumijagoda Sp. z o.o. | System zarządzania fakturami
+# Invoice Manager
 
-Aplikacja webowa do zarządzania fakturami kosztowymi i sprzedażowymi
-z integracją KSeF, dwuetapowym obiegiem (bufor → akceptacja),
-auto-kategoryzacją kontrahentów i podglądem PDF/XML w przeglądarce.
+Aplikacja webowa do obsługi faktur kosztowych i sprzedażowych. Faktury z plików XML i PDF
+trafiają do bufora, a po akceptacji do rejestru. Kategorie przypisują się same na podstawie
+kontrahenta i reguł.
 
-**Stack**: Next.js 16 (App Router) · React 19 · TypeScript 5 · Prisma 7 + PostgreSQL
-· Zod 4 · TanStack Table/Query · shadcn/ui · Docker · node-cron
+**Import z KSeF działa na razie na danych przykładowych.** Harmonogram, walidacja, wykrywanie
+duplikatów i zapis są gotowe, ale klient nie łączy się jeszcze z prawdziwym API KSeF.
 
-**🔗 Demo na żywo**: [invoice-manager-production-f3cf.up.railway.app](https://invoice-manager-production-f3cf.up.railway.app/documents)
-(Railway, z załadowanymi danymi demonstracyjnymi)
+**Stack:** Next.js 16 (App Router), React 19, TypeScript, Prisma 7, PostgreSQL, Zod,
+TanStack Table i Query, shadcn/ui, Docker
 
 ![Przegląd aplikacji](docs/demo.gif)
 
@@ -70,9 +70,9 @@ Konfiguracja demonstracyjna z `.env.example` używa
 `COMPANY_NIP=9876543210` dla firmy Gumijagoda. Wgrywany XML FA(2)/FA(3) musi
 zawierać ten NIP dokładnie po jednej stronie dokumentu:
 
-- NIP firmy jako nabywca — dokument jest rozpoznawany jako faktura kosztowa,
+- NIP firmy jako nabywca: dokument jest rozpoznawany jako faktura kosztowa,
   a sprzedawca zostaje kontrahentem;
-- NIP firmy jako sprzedawca — dokument jest rozpoznawany jako faktura
+- NIP firmy jako sprzedawca: dokument jest rozpoznawany jako faktura
   sprzedażowa, a nabywca zostaje kontrahentem.
 
 Jeżeli NIP z `COMPANY_NIP` nie występuje ani jako sprzedawca, ani jako nabywca,
@@ -92,19 +92,21 @@ trafia do bufora i dopiero po akceptacji pojawia się w rejestrze.
 React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma ORM  →  PostgreSQL
                                                      ↕
                                               IKSeFClient (adapter)
-                                              MockKSeFClient / (real)
+                                              MockKSeFClient
 ```
 
 - Logika biznesowa w warstwie serwisów, nie w komponentach ani route handlerach
-- Pliki: zapis na dysk przed transakcją DB, rollback pliku przy błędzie, tombstone cleanup z reconcilerem
-- Kategorie: self-referencing tree z advisory lock, walidacją cykli i unikalnych nazw rodzeństwa
+- Plik trafia na dysk przed zapisem w bazie i jest usuwany, gdy zapis się nie uda. Pliki po skasowanych
+  dokumentach czyści osobne zadanie, które ponawia nieudane próby.
+- Kategorie tworzą drzewo. Zapis jest blokowany, jeśli powstałby cykl albo dwie takie same nazwy na jednym
+  poziomie.
 
 ## Kluczowe decyzje
 
 | Obszar | Decyzja | Dlaczego |
 |--------|---------|----------|
 | Obieg dokumentów | Status BUFFER/ACCEPTED na jednej tabeli | Jedno źródło prawdy zamiast duplikacji |
-| KSeF | Adapter pattern (IKSeFClient) | Łatwe przełączenie mock↔real bez zmian w logice |
+| KSeF | Interfejs `IKSeFClient` | Prawdziwy klient zastąpi przykładowego bez zmian w imporcie |
 | Idempotencja importu | `ksefNumber` + `invoiceNumber+NIP` + `skipDuplicates` | Trzy warstwy ochrony przed duplikatami |
 | Akceptacja bufora | `SELECT ... FOR UPDATE` + weryfikacja count | Atomowa akceptacja wielu dokumentów |
 | Harmonogram | Rozproszony lease z heartbeat i TTL | Bezpieczna współbieżność wielu instancji |
@@ -113,68 +115,48 @@ React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma O
 | XML | Blokada DTD/ENTITY, limit znaków, `processEntities: false` | Ochrona przed XXE i billion laughs |
 | Załączniki | Path traversal: `normalizeKey` + `path.relative` | Dwuwarstwowa ochrona przed wyjściem z katalogu |
 
-## Zadania dodatkowe (zrealizowane)
+## Pozostałe funkcje
 
-- **Auto-uzupełnianie danych kontrahenta po NIP**. Przycisk „Pobierz dane"
-  w formularzu kontrahenta pobiera nazwę, adres i status VAT z publicznego
-  API wykazu podatników VAT MF (`wl-api.mf.gov.pl`, bez klucza; rejestr
-  GUS/REGON wymaga rejestrowanego klucza, więc wybrałem białą listę).
-- **Weryfikacja rachunku na białej liście VAT**. Przycisk „Zweryfikuj"
-  sprawdza rachunek dedykowanym endpointem wykazu, który obsługuje też
-  rachunki wirtualne. Wynik jest prezentowany bezpośrednio w formularzu.
-- **Zaawansowane reguły auto-kategoryzacji**. Na stronie Ustawienia / Reguły
-  kategoryzacji definiuje się słowa kluczowe dopasowywane w nazwie kontrahenta
-  lub numerze dokumentu. Pasująca reguła przypisuje kategorię przy imporcie
-  KSeF, uploadzie XML/PDF i ręcznym dodawaniu. Pierwszeństwo ma domyślna
-  kategoria kontrahenta, następnie reguła z wyższym priorytetem, a przy równym
-  priorytecie ta z dłuższą, bardziej specyficzną frazą.
-
-## Research rynku
-
-Istniejące rozwiązania (Fakturownia, wFirma, SaldeoSMART) oferują integrację
-z KSeF i dwuetapowy obieg faktur kosztowych. Zaczerpnąłem wzorzec bufora
-jako poczekalni przed rejestrem oraz auto-kategoryzację po kontrahentach.
-Moje podejście wyróżnia czysta architektura warstwowa z pełną walidacją
-NIP/IBAN (sumy kontrolne, nie regex).
+- **Dane kontrahenta po NIP.** Przycisk „Pobierz dane" pobiera nazwę, adres i status VAT z wykazu
+  podatników VAT Ministerstwa Finansów (`wl-api.mf.gov.pl`), który nie wymaga klucza.
+- **Biała lista VAT.** Przycisk „Zweryfikuj" sprawdza numer rachunku w tym samym wykazie, także
+  rachunki wirtualne.
+- **Reguły kategoryzacji.** Słowa kluczowe są szukane w nazwie kontrahenta lub numerze dokumentu.
+  Pierwszeństwo ma domyślna kategoria kontrahenta, potem reguła o wyższym priorytecie, a przy
+  równym priorytecie ta z dłuższą frazą.
 
 ## Testy
 
 ```bash
-npm run lint          # ESLint
-npm run typecheck     # tsc --noEmit
-npm test              # jednostkowe: 34 zestawy, 190 testów (Jest)
-npm run test:e2e      # E2E: 12 testów (Playwright, wymaga działającej aplikacji)
-npm run build         # produkcyjny build
+npm run lint
+npm run typecheck
+npm test              # testy jednostkowe (Jest)
+npm run test:e2e      # testy w przeglądarce (Playwright, wymagają działającej aplikacji)
+npm run build
 ```
 
-**Testy jednostkowe (Jest)** — walidacja NIP/IBAN, parser XML KSeF (FA2/FA3),
-bezpieczeństwo uploadu (DTD, MIME, magic bytes, limity), CRUD dokumentów z
-duplikatami i auto-kategoryzacją, import KSeF z rollbackiem, współbieżność
-schedulera, reconciliacja storage, daty Warsaw, dostępność klawiaturą.
+Testy jednostkowe obejmują między innymi parser XML FA(2) i FA(3), walidację NIP i IBAN,
+bezpieczeństwo wgrywanych plików, wykrywanie duplikatów i równoległe uruchomienia harmonogramu.
 
-**Testy E2E (Playwright)** — smoke krytycznych ścieżek w przeglądarce: nawigacja,
-pełny cykl CRUD kontrahentów / kategorii / typów dokumentów / dokumentów,
-walidacja NIP w formularzu, powiadomienia po akcjach, paleta poleceń (Ctrl+K)
-oraz pełny obieg KSeF → bufor → podgląd → akceptacja → rejestr → podgląd.
-Testy działają na bazie deweloperskiej i sprzątają po sobie utworzone rekordy
-(unikalne nazwy + usuwanie w tym samym teście). `npm run test:e2e:ui` uruchamia
-tryb interaktywny. Wymagany jednorazowo `npx playwright install chromium`.
+Testy Playwright przechodzą przez formularze i pełny obieg: import przykładowych faktur KSeF,
+bufor, akceptacja, rejestr. Działają na bazie deweloperskiej i usuwają po sobie rekordy. Przed
+pierwszym uruchomieniem wykonaj `npx playwright install chromium`.
 
-## Znane ograniczenia
+## Ograniczenia
 
-- KSeF działa na warstwie mock (adapter gotowy na realną integrację)
-- Brak logowania i ról (tryb jednego użytkownika, zgodnie z wymaganiami)
-- Pliki na trwałym volume; publiczna platforma wymaga trwałości `/app/uploads`
-- Ekstrakcja tekstu z PDF, ale brak OCR obrazu (skany wymagają ręcznego uzupełnienia)
-- Cursor pagination bez indeksu trigramowego (do zmierzenia przy dużym wolumenie)
+- **Brak logowania i ról.** Każdy, kto zna adres aplikacji, może czytać i zmieniać dane, więc nie
+  wystawiaj jej publicznie z prawdziwymi fakturami.
+- Import z KSeF korzysta z danych przykładowych.
+- Tekst jest odczytywany z PDF-ów, ale nie ze skanów, bo nie ma OCR.
+- Załączniki leżą na dysku, więc serwer potrzebuje trwałego wolumenu pod `/app/uploads`.
 
 ## Co dalej
 
-1. Realna integracja z KSeF 2.0 API (JWT + AES-256-CBC)
-2. OCR skanów PDF (Azure Document Intelligence / Tesseract)
-3. Full-text search (`pg_trgm` / tsvector)
-4. Audit log zmian dokumentów
-5. Adapter S3/Azure Blob dla platform bez trwałego filesystemu
+1. Klient prawdziwego API KSeF 2.0
+2. Logowanie i role
+3. OCR skanów
+4. Historia zmian dokumentów
+5. Załączniki w S3 lub Azure Blob
 
 ## Założenia projektowe
 

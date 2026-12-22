@@ -111,11 +111,19 @@ function removeBatchDuplicates(invoices: KSeFInvoice[], isCost: boolean) {
 }
 
 async function importInvoiceChunk(
-  invoices: KSeFInvoice[],
+  chunk: KSeFInvoice[],
   isCost: boolean
 ): Promise<number> {
   return prisma.$transaction(
     async (tx) => {
+      const rejected = await tx.rejectedKSeFInvoice.findMany({
+        where: { ksefNumber: { in: chunk.map((invoice) => invoice.ksefNumber) } },
+      });
+      const rejectedNumbers = new Set(rejected.map((row) => row.ksefNumber));
+      const invoices = chunk.filter(
+        (invoice) => !rejectedNumbers.has(invoice.ksefNumber)
+      );
+
       const docType = await tx.documentType.findFirst({
         where: {
           direction: isCost ? "PAYABLE" : "RECEIVABLE",
@@ -176,6 +184,7 @@ async function importInvoiceChunk(
           amountNet: parseMoney(invoice.amountNet),
           amountVat: parseMoney(invoice.amountVat),
           amountGross: parseMoney(invoice.amountGross),
+          currency: invoice.currency,
           bankAccountNumber: invoice.bankAccountNumber,
           categoryId:
             contractor.defaultCategoryId ??

@@ -2,10 +2,17 @@ const mockQueryRaw = jest.fn();
 const mockUpdateMany = jest.fn();
 const mockFindMany = jest.fn();
 const mockTransaction = jest.fn();
+const mockRememberRejected = jest.fn();
+const mockDelete = jest.fn();
 
 const transactionClient = {
   $queryRawUnsafe: mockQueryRaw,
-  document: { updateMany: mockUpdateMany },
+  document: {
+    updateMany: mockUpdateMany,
+    findUnique: jest.fn().mockResolvedValue({ fileKey: null }),
+    delete: mockDelete,
+  },
+  rejectedKSeFInvoice: { upsert: mockRememberRejected },
 };
 
 jest.mock("@/lib/prisma", () => ({
@@ -19,6 +26,7 @@ jest.mock("@/lib/prisma", () => ({
 import {
   acceptDocuments,
   listBufferDocuments,
+  rejectDocument,
 } from "@/lib/services/buffer.service";
 import { ConflictError } from "@/lib/errors/validation-errors";
 
@@ -81,4 +89,23 @@ it("rolls back the whole batch when one document was already accepted", async ()
     ConflictError,
   );
   expect(mockUpdateMany).not.toHaveBeenCalled();
+});
+
+it("remembers the KSeF number of a rejected invoice", async () => {
+  mockQueryRaw.mockResolvedValue([{ status: "BUFFER", ksefNumber: "ksef-1" }]);
+
+  await rejectDocument("one");
+
+  expect(mockRememberRejected).toHaveBeenCalledWith(
+    expect.objectContaining({ create: { ksefNumber: "ksef-1" } }),
+  );
+  expect(mockDelete).toHaveBeenCalledWith({ where: { id: "one" } });
+});
+
+it("does not reject a document that was accepted in the meantime", async () => {
+  mockQueryRaw.mockResolvedValue([{ status: "ACCEPTED", ksefNumber: "ksef-1" }]);
+
+  await expect(rejectDocument("one")).rejects.toBeInstanceOf(ConflictError);
+  expect(mockRememberRejected).not.toHaveBeenCalled();
+  expect(mockDelete).not.toHaveBeenCalled();
 });

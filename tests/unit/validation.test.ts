@@ -1,4 +1,5 @@
 import {
+  categorizationRuleUpdateSchema,
   contractorCreateSchema,
   documentCreateSchema,
   documentListQuerySchema,
@@ -9,12 +10,11 @@ import {
 } from "@/lib/validators/schemas";
 import {
   addMoney,
-  calculateGrossFromRate,
   calculateVatAmount,
+  findVatRate,
   formatCurrency,
-  formatVatRate,
-  inferVatRate,
   parsePercentage,
+  recalculateAmounts,
 } from "@/lib/money";
 import { formatDocumentDate, formatDocumentDateTime } from "@/lib/dates";
 import {
@@ -41,16 +41,44 @@ const validDocument = {
 describe("money validation and arithmetic", () => {
   it("calculates decimal amounts without floating-point errors", () => {
     expect(addMoney("0.10", "0.20")).toBe("0.30");
-    expect(formatCurrency("1234567.80")).toBe("1 234 567,80 zł");
+    expect(formatCurrency("1234567.80", "PLN")).toBe("1 234 567,80 zł");
   });
 
-  it("calculates VAT amount and gross from a percentage rate", () => {
-    expect(calculateVatAmount("1000.00", "23")).toBe("230.00");
-    expect(calculateGrossFromRate("1000.00", "23")).toBe("1230.00");
-    expect(calculateGrossFromRate("0.10", "23")).toBe("0.12");
-    expect(inferVatRate("2970.00", "237.60")).toBe("8");
-    expect(formatVatRate("2970.00", "237.60")).toBe("8%");
-    expect(formatVatRate("1000.00", "85.50")).toBe("8,55%");
+  it("calculates VAT from a rate, also for corrections", () => {
+    expect(calculateVatAmount("0.10", "23")).toBe("0.02");
+    expect(calculateVatAmount("-1000.00", "23")).toBe("-230.00");
+  });
+
+  it("recognizes a rate only when it gives exactly the stored VAT", () => {
+    expect(findVatRate("2970.00", "237.60")).toBe("8");
+    expect(findVatRate("100.00", "0.00")).toBe("0");
+    expect(findVatRate("250000.00", "41237.18")).toBe("");
+  });
+
+  it("keeps a VAT amount that comes from several rates", () => {
+    const mixed = { amountNet: "250000.00", vatRate: "23", amountVat: "41237.18" };
+
+    expect(recalculateAmounts(mixed, "amountVat")).toMatchObject({
+      vatRate: "",
+      amountVat: "41237.18",
+      amountGross: "291237.18",
+    });
+    expect(
+      recalculateAmounts({ ...mixed, vatRate: "" }, "amountNet"),
+    ).toMatchObject({ amountVat: "41237.18", amountGross: "291237.18" });
+  });
+
+  it("recalculates VAT when the net amount or the rate changes", () => {
+    const fields = { amountNet: "1000.00", vatRate: "8", amountVat: "230.00" };
+
+    expect(recalculateAmounts(fields, "vatRate")).toMatchObject({
+      amountVat: "80.00",
+      amountGross: "1080.00",
+      error: null,
+    });
+    expect(
+      recalculateAmounts({ ...fields, amountNet: "abc" }, "amountNet"),
+    ).toMatchObject({ amountVat: "", amountGross: "", error: expect.any(String) });
   });
 
   it("rejects invalid VAT percentage rates", () => {
@@ -64,7 +92,6 @@ describe("money validation and arithmetic", () => {
   });
 
   it.each([
-    ["negative", "-0.01"],
     ["too many decimal places", "1.001"],
     ["exponential notation", "1e3"],
     ["above Decimal(12,2)", "10000000000.00"],
@@ -75,6 +102,19 @@ describe("money validation and arithmetic", () => {
   it("rejects JavaScript numbers at the API boundary", () => {
     expect(moneySchema.safeParse(0.1).success).toBe(false);
   });
+});
+
+it("leaves fields omitted from a partial update alone", () => {
+  // Domyślne wartości skasowałyby zapisany priorytet i walutę.
+  expect(categorizationRuleUpdateSchema.parse({ isActive: false })).toEqual({
+    isActive: false,
+  });
+  expect(
+    documentUpdateSchema.parse({
+      ...validDocument,
+      expectedUpdatedAt: "2026-08-02T10:11:12.345Z",
+    }).currency,
+  ).toBeUndefined();
 });
 
 describe("manual document API validation", () => {

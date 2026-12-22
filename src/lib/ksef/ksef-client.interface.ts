@@ -1,11 +1,11 @@
 export interface KSeFInvoiceLineItem {
   lineNumber: number;
   description: string;
-  unit: string;
+  unit?: string;
   quantity: number;
   unitPriceNet: string;
   amountNet: string;
-  vatRate: number;
+  vatRate: string;
 }
 
 export interface KSeFParty {

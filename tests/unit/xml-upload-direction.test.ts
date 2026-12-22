@@ -40,7 +40,7 @@ function asFa2(xml: string) {
   return xml
     .replace("FA (3)", "FA (2)")
     .replace("<WariantFormularza>3", "<WariantFormularza>2")
-    .replace("2023/06/29/12648", "2022/05/05/10591");
+    .replace("2025/06/25/13775", "2023/06/29/12648");
 }
 
 function xmlFile(xml: string): File {
@@ -116,6 +116,31 @@ describe.each([
       where: { direction: "RECEIVABLE", isSystem: true },
     });
   });
+});
+
+it("stores the amounts, currency and a foreign account from the invoice", async () => {
+  await handleUpload(
+    xmlFile(
+      costFa3
+        .replace("<KodWaluty>PLN", "<KodWaluty>EUR")
+        .replace("61109010140000071219812874", "DE89370400440532013000"),
+    ),
+  );
+
+  const { data } = mockDocument.create.mock.calls[0][0];
+  expect(data.amountGross.toFixed(2)).toBe("15375.00");
+  expect(data).toMatchObject({
+    currency: "EUR",
+    bankAccountNumber: "DE89370400440532013000",
+  });
+});
+
+it("does not block an invoice whose account is not an IBAN", async () => {
+  await handleUpload(
+    xmlFile(costFa3.replace("61109010140000071219812874", "US-123456789012")),
+  );
+
+  expect(mockDocument.create.mock.calls[0][0].data.bankAccountNumber).toBeNull();
 });
 
 it("rejects XML when COMPANY_NIP is absent", async () => {

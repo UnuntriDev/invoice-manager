@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { validateBankAccount } from "@/lib/validators/iban";
+import {
+  importableBankAccount,
+  normalizeBankAccount,
+  validateBankAccount,
+} from "@/lib/validators/iban";
 import { validateNip } from "@/lib/validators/nip";
 import {
   isGrossEqualToNetAndVat,
@@ -24,9 +28,13 @@ export const bankAccountSchema = z
   })
   .optional()
   .nullable()
-  .transform((value) =>
-    (value ?? "").replace(/[\s-]/g, "").replace(/^PL/i, "")
-  );
+  .transform((value) => normalizeBankAccount(value ?? ""));
+
+export const currencySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, "Waluta musi być trzyliterowym kodem, np. PLN");
 
 export const moneySchema = z
   .string({ error: "Kwota jest wymagana" })
@@ -88,7 +96,7 @@ export const categoryUpdateSchema = categoryCreateSchema.partial();
 
 // --- REGUŁA AUTO-KATEGORYZACJI ---
 
-export const categorizationRuleCreateSchema = z.object({
+const categorizationRuleFields = z.object({
   pattern: z
     .string()
     .trim()
@@ -98,12 +106,19 @@ export const categorizationRuleCreateSchema = z.object({
     error: "Nieprawidłowe pole dopasowania reguły",
   }),
   categoryId: cuidSchema,
-  priority: z.number().int().min(0).max(1000).default(0),
-  isActive: z.boolean().default(true),
+  priority: z.number().int().min(0).max(1000),
+  isActive: z.boolean(),
 });
 
+export const categorizationRuleCreateSchema = categorizationRuleFields.extend({
+  priority: categorizationRuleFields.shape.priority.default(0),
+  isActive: categorizationRuleFields.shape.isActive.default(true),
+});
+
+// Bez wartości domyślnych: przy częściowej zmianie Zod wstawiłby je w miejsce
+// pominiętych pól i skasował zapisany priorytet.
 export const categorizationRuleUpdateSchema =
-  categorizationRuleCreateSchema.partial();
+  categorizationRuleFields.partial();
 
 export type CategorizationRuleCreate = z.infer<
   typeof categorizationRuleCreateSchema
@@ -111,8 +126,15 @@ export type CategorizationRuleCreate = z.infer<
 
 // --- DOKUMENT ---
 
+// Limit pola P_2 w schemacie FA.
+const invoiceNumberSchema = z
+  .string()
+  .trim()
+  .min(1, "Numer faktury jest wymagany")
+  .max(256);
+
 const documentFormFields = {
-  invoiceNumber: z.string().trim().min(1, "Numer faktury jest wymagany").max(50),
+  invoiceNumber: invoiceNumberSchema,
   documentTypeId: cuidSchema,
   contractorId: cuidSchema,
   issueDate: z.string(),
@@ -120,6 +142,7 @@ const documentFormFields = {
   amountNet: moneySchema,
   amountVat: moneySchema,
   amountGross: moneySchema,
+  currency: currencySchema.default("PLN"),
   bankAccountNumber: bankAccountSchema,
   categoryId: cuidSchema.optional().nullable(),
 };
@@ -185,6 +208,8 @@ export const documentCreateSchema = z
 export const documentUpdateSchema = z
   .object({
     ...documentFormFields,
+    // Pominięta waluta zostaje bez zmian, zamiast wracać do PLN.
+    currency: currencySchema.optional(),
     expectedUpdatedAt: z.iso.datetime({
       error: "Brak znacznika wersji dokumentu. Odśwież widok i ponów edycję.",
     }),
@@ -259,36 +284,39 @@ export const ksefFetchSchema = z
 
 const ksefPartySchema = z.object({
   nip: nipSchema,
-  name: z.string().trim().min(1, "Nazwa kontrahenta jest wymagana").max(255),
-  address: z.string().max(500).optional(),
+  name: z.string().trim().min(1, "Nazwa kontrahenta jest wymagana").max(512),
+  address: z.string().max(1024).optional(),
   countryCode: z.string().length(2).optional(),
 });
 
 const ksefLineItemSchema = z.object({
-  lineNumber: z.number().int().positive(),
-  description: z.string().min(1),
-  unit: z.string().min(1),
-  quantity: z.number().positive(),
-  unitPriceNet: moneySchema,
-  amountNet: moneySchema,
-  vatRate: z.number().nonnegative(),
+  lineNumber: z.number().int().nonnegative(),
+  description: z.string(),
+  unit: z.string().optional(),
+  quantity: z.number(),
+  unitPriceNet: z.string(),
+  amountNet: z.string(),
+  vatRate: z.string(),
 });
 
 export const ksefInvoiceSchema = z
   .object({
     ksefNumber: z.string().trim().min(1, "Numer KSeF jest wymagany").max(128),
-    invoiceNumber: z.string().trim().min(1, "Numer faktury jest wymagany").max(50),
+    invoiceNumber: invoiceNumberSchema,
     issueDate: isoDateSchema,
     saleDate: isoDateSchema,
     dueDate: isoDateSchema,
-    currency: z.string().length(3),
+    currency: currencySchema,
     seller: ksefPartySchema,
     buyer: ksefPartySchema,
     lineItems: z.array(ksefLineItemSchema),
     amountNet: moneySchema,
     amountVat: moneySchema,
     amountGross: moneySchema,
-    bankAccountNumber: bankAccountSchema.optional(),
+    bankAccountNumber: z
+      .string()
+      .optional()
+      .transform((value) => importableBankAccount(value) ?? undefined),
     xmlContent: z.string().min(1, "Treść XML jest wymagana"),
   })
   .refine((invoice) => invoice.dueDate >= invoice.issueDate, {

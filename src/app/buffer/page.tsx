@@ -12,6 +12,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
@@ -27,11 +37,13 @@ import {
   Eye,
   FileX,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useBufferDocuments,
   useAcceptDocuments,
+  useRejectDocument,
 } from "@/lib/hooks/use-documents";
 import { DocumentPreview } from "@/components/documents/document-preview";
 import { DocumentFormSheet } from "@/components/documents/document-form";
@@ -59,11 +71,13 @@ export default function BufferPage() {
     isFetching,
   } = useBufferDocuments(cursor ? { cursor } : {});
   const acceptDocs = useAcceptDocuments();
+  const rejectDoc = useRejectDocument();
   const { add: addNotification } = useNotifications();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [previewDoc, setPreviewDoc] = useState<DocumentRow | null>(null);
   const [editDoc, setEditDoc] = useState<DocumentRow | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<DocumentRow | null>(null);
 
   const docs: DocumentRow[] = page?.items ?? [];
 
@@ -95,6 +109,14 @@ export default function BufferPage() {
     });
   }
 
+  function deselect(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }
+
   async function acceptSelected() {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
@@ -113,13 +135,22 @@ export default function BufferPage() {
       const result = await acceptDocs.mutateAsync([id]);
       toast.success(`Zaakceptowano ${result.accepted} dokument`);
       addNotification({ title: "Zaakceptowano dokument", description: "Przeniesiono z bufora do rejestru" });
-      setSelected((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      deselect(id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Błąd akceptacji");
+    }
+  }
+
+  async function rejectTargetDocument() {
+    if (!rejectTarget) return;
+    try {
+      await rejectDoc.mutateAsync(rejectTarget.id);
+      toast.success(`Odrzucono dokument ${rejectTarget.invoiceNumber}`);
+      addNotification({ title: "Odrzucono dokument", description: rejectTarget.invoiceNumber });
+      deselect(rejectTarget.id);
+      setRejectTarget(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Błąd odrzucania");
     }
   }
 
@@ -233,18 +264,18 @@ export default function BufferPage() {
                   <div>
                     <dt className="text-xs text-muted-foreground">Netto</dt>
                     <dd className="mt-1 font-mono text-sm tabular-nums">
-                      {formatCurrency(doc.amountNet)}
+                      {formatCurrency(doc.amountNet, doc.currency)}
                     </dd>
                   </div>
                   <div className="text-right">
                     <dt className="text-xs text-muted-foreground">Brutto</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold tabular-nums">
-                      {formatCurrency(doc.amountGross)}
+                      {formatCurrency(doc.amountGross, doc.currency)}
                     </dd>
                   </div>
                 </dl>
 
-                <div className="mt-4 grid grid-cols-2 gap-2 border-t pt-3">
+                <div className="mt-4 grid grid-cols-3 gap-2 border-t pt-3">
                   <Button
                     type="button"
                     variant="outline"
@@ -253,6 +284,15 @@ export default function BufferPage() {
                   >
                     <Eye aria-hidden="true" />
                     Podgląd
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 text-destructive"
+                    onClick={() => setRejectTarget(doc)}
+                  >
+                    <X aria-hidden="true" />
+                    Odrzuć
                   </Button>
                   <Button
                     type="button"
@@ -287,7 +327,7 @@ export default function BufferPage() {
                 <TableHead className="text-right">Netto</TableHead>
                 <TableHead className="text-right">Brutto</TableHead>
                 <TableHead>Źródło</TableHead>
-                <TableHead className="sticky right-0 z-20 w-24 bg-muted text-center">
+                <TableHead className="sticky right-0 z-20 w-32 bg-muted text-center">
                   Akcje
                 </TableHead>
               </TableRow>
@@ -311,10 +351,10 @@ export default function BufferPage() {
                   <TableCell>{formatDate(doc.issueDate)}</TableCell>
                   <TableCell>{formatDate(doc.dueDate)}</TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {formatCurrency(doc.amountNet)}
+                    {formatCurrency(doc.amountNet, doc.currency)}
                   </TableCell>
                   <TableCell className="text-right font-mono font-semibold tabular-nums">
-                    {formatCurrency(doc.amountGross)}
+                    {formatCurrency(doc.amountGross, doc.currency)}
                   </TableCell>
                   <TableCell>
                     <Badge
@@ -359,6 +399,22 @@ export default function BufferPage() {
                             <Check className="h-4 w-4" />
                           </TooltipTrigger>
                           <TooltipContent>Akceptuj</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 w-8 p-0 hover:text-destructive"
+                                aria-label={`Odrzuć dokument ${doc.invoiceNumber}`}
+                                onClick={() => setRejectTarget(doc)}
+                              />
+                            }
+                          >
+                            <X className="size-4" />
+                          </TooltipTrigger>
+                          <TooltipContent>Odrzuć</TooltipContent>
                         </Tooltip>
                       </div>
                     </TooltipProvider>
@@ -428,6 +484,37 @@ export default function BufferPage() {
         }}
         editDocument={editDoc}
       />
+
+      <AlertDialog
+        open={!!rejectTarget}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !rejectDoc.isPending) setRejectTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader className="sm:place-items-center! sm:text-center!">
+            <AlertDialogTitle>Odrzucić dokument?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Dokument &quot;{rejectTarget?.invoiceNumber}&quot; i jego załącznik
+              zostaną trwale usunięte z bufora.
+              {rejectTarget?.ksefNumber &&
+                " Kolejne pobrania z KSeF będą go pomijać."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="items-center sm:justify-center!">
+            <AlertDialogCancel disabled={rejectDoc.isPending}>
+              Anuluj
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={rejectDoc.isPending}
+              onClick={() => void rejectTargetDocument()}
+            >
+              {rejectDoc.isPending ? "Odrzucanie…" : "Odrzuć dokument"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

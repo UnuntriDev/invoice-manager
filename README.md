@@ -98,6 +98,10 @@ React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma O
 - Logika biznesowa w warstwie serwisów, nie w komponentach ani route handlerach
 - Plik trafia na dysk przed zapisem w bazie i jest usuwany, gdy zapis się nie uda. Pliki po skasowanych
   dokumentach czyści osobne zadanie, które ponawia nieudane próby.
+- Parser czyta faktury w układzie oficjalnych schematów FA(2) i FA(3). Gdy kwot brakuje albo się nie
+  sumują, odrzuca plik, zamiast zapisać błędną kwotę.
+- Odrzucenie faktury w buforze usuwa ją i zapamiętuje jej numer KSeF, więc kolejne pobranie jej nie
+  przywróci.
 - Kategorie tworzą drzewo. Zapis jest blokowany, jeśli powstałby cykl albo dwie takie same nazwy na jednym
   poziomie.
 
@@ -111,6 +115,7 @@ React UI  →  Route Handlers (walidacja Zod)  →  Service Layer  →  Prisma O
 | Akceptacja bufora | `SELECT ... FOR UPDATE` + weryfikacja count | Atomowa akceptacja wielu dokumentów |
 | Harmonogram | Rozproszony lease z heartbeat i TTL | Bezpieczna współbieżność wielu instancji |
 | Kwoty | decimal.js, brutto = netto + VAT w schemacie Zod | Brak błędów zaokrągleń float |
+| Waluta | Kod przy każdym dokumencie, bez przeliczania | Faktura w euro nie wygląda jak złotowa |
 | Upload | Magic bytes + UTF-8 decode + MIME cross-check | Walidacja treści, nie tylko rozszerzenia |
 | XML | Blokada DTD/ENTITY, limit znaków, `processEntities: false` | Ochrona przed XXE i billion laughs |
 | Załączniki | Path traversal: `normalizeKey` + `path.relative` | Dwuwarstwowa ochrona przed wyjściem z katalogu |
@@ -147,6 +152,8 @@ pierwszym uruchomieniem wykonaj `npx playwright install chromium`.
 - **Brak logowania i ról.** Każdy, kto zna adres aplikacji, może czytać i zmieniać dane, więc nie
   wystawiaj jej publicznie z prawdziwymi fakturami.
 - Import z KSeF korzysta z danych przykładowych.
+- Faktura XML musi mieć polski NIP po obu stronach, więc sprzedaż dla zagranicznego nabywcy bez NIP
+  trzeba dodać ręcznie.
 - Tekst jest odczytywany z PDF-ów, ale nie ze skanów, bo nie ma OCR.
 - Załączniki leżą na dysku, więc serwer potrzebuje trwałego wolumenu pod `/app/uploads`.
 

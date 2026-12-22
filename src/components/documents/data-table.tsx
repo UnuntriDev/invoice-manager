@@ -217,7 +217,7 @@ function MobileDocumentList({
                 <div className="text-right">
                   <dt className="text-xs text-muted-foreground">Brutto</dt>
                   <dd className="mt-1 font-mono text-sm font-semibold tabular-nums">
-                    {formatCurrency(document.amountGross)}
+                    {formatCurrency(document.amountGross, document.currency)}
                   </dd>
                 </div>
               </dl>

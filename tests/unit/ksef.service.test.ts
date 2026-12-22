@@ -8,12 +8,14 @@ const mockContractorUpsert = jest.fn();
 const mockDocumentCreateMany = jest.fn();
 
 const mockCategorizationRuleFindMany = jest.fn();
+const mockRejectedFindMany = jest.fn();
 
 const mockTransactionClient = {
   documentType: { findFirst: mockDocumentTypeFindFirst },
   contractor: { upsert: mockContractorUpsert },
   document: { createMany: mockDocumentCreateMany },
   categorizationRule: { findMany: mockCategorizationRuleFindMany },
+  rejectedKSeFInvoice: { findMany: mockRejectedFindMany },
 };
 
 const mockTransaction = jest.fn();
@@ -63,7 +65,7 @@ function invoice(overrides: Partial<KSeFInvoice> = {}): KSeFInvoice {
         quantity: 10,
         unitPriceNet: "100.00",
         amountNet: "1000.00",
-        vatRate: 23,
+        vatRate: "23",
       },
     ],
     amountNet: "1000.00",
@@ -78,6 +80,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   mockCategorizationRuleFindMany.mockResolvedValue([]);
+  mockRejectedFindMany.mockResolvedValue([]);
   mockDocumentTypeFindFirst.mockResolvedValue({ id: "cost-type" });
   mockContractorUpsert.mockImplementation(
     async ({ where }: { where: { nip: string } }) => ({
@@ -125,6 +128,23 @@ describe("importKSeFBatch", () => {
         skipDuplicates: true,
       })
     );
+  });
+
+  it("does not bring back an invoice rejected in the buffer", async () => {
+    mockRejectedFindMany.mockResolvedValue([{ ksefNumber: "rejected" }]);
+
+    const result = await importKSeFBatch(
+      [
+        invoice({ ksefNumber: "rejected", invoiceNumber: "FV/1" }),
+        invoice({ ksefNumber: "new", invoiceNumber: "FV/2" }),
+      ],
+      params,
+    );
+
+    expect(result).toMatchObject({ imported: 1, skipped: 1 });
+    expect(mockDocumentCreateMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ ksefNumber: "new" }),
+    ]);
   });
 
   it("rolls back staged writes when one batch element causes a database error", async () => {

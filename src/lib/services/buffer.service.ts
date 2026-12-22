@@ -1,7 +1,11 @@
 import prisma from "@/lib/prisma";
 import { ConflictError } from "@/lib/errors/validation-errors";
 import type { BufferListQuery } from "@/lib/validators/schemas";
-import { documentListSelect } from "@/lib/services/document.service";
+import { processAttachmentCleanupTask } from "@/lib/services/attachment-reconciliation.service";
+import {
+  deleteDocumentRecord,
+  documentListSelect,
+} from "@/lib/services/document.service";
 
 export async function listBufferDocuments(params: BufferListQuery) {
   const documents = await prisma.document.findMany({
@@ -53,4 +57,32 @@ export async function acceptDocuments(documentIds: string[]) {
     }
     return result.count;
   });
+}
+
+/** Usuwa dokument z bufora i zapamiętuje numer KSeF, żeby import go nie przywrócił. */
+export async function rejectDocument(id: string) {
+  const fileKey = await prisma.$transaction(async (transaction) => {
+    const [row] = await transaction.$queryRawUnsafe<
+      Array<{ status: "BUFFER" | "ACCEPTED"; ksefNumber: string | null }>
+    >(
+      `SELECT "status", "ksefNumber" FROM "Document" WHERE "id" = $1 FOR UPDATE`,
+      id,
+    );
+    if (row?.status !== "BUFFER") {
+      throw new ConflictError(
+        "Dokument nie oczekuje już w buforze. Odśwież widok.",
+      );
+    }
+
+    if (row.ksefNumber) {
+      await transaction.rejectedKSeFInvoice.upsert({
+        where: { ksefNumber: row.ksefNumber },
+        update: {},
+        create: { ksefNumber: row.ksefNumber },
+      });
+    }
+    return (await deleteDocumentRecord(transaction, id)).fileKey;
+  });
+
+  if (fileKey) await processAttachmentCleanupTask(fileKey);
 }

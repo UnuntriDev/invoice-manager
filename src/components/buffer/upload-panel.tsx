@@ -33,10 +33,12 @@ import {
   getUploadFileValidationError,
 } from "@/lib/validators/upload";
 import {
-  calculateGrossFromRate,
-  calculateVatAmount,
-  inferVatRate,
+  addMoney,
+  findVatRate,
+  recalculateAmounts,
+  type AmountFields,
 } from "@/lib/money";
+import { CurrencySelect } from "@/components/documents/currency-select";
 import { formatZonedIsoDate } from "@/lib/cron/timezone";
 import { createLatestTaskGuard } from "@/lib/pdf/latest-task-guard";
 import { useNotifications } from "@/components/notification-context";
@@ -52,6 +54,7 @@ function createEmptyPdfFields() {
     vatRate: "",
     amountVat: "",
     amountGross: "",
+    currency: "PLN",
   };
 }
 
@@ -102,23 +105,20 @@ export function UploadPanel() {
     try {
       const result = await extractPdf.mutateAsync(f);
       if (!selectionGuardRef.current.isCurrent(selectionVersion)) return;
-      setPdfFields(() => {
-        const next = { ...createEmptyPdfFields(), ...result.fields };
-        if (result.fields.amountNet && result.fields.amountVat) {
-          try {
-            next.vatRate = inferVatRate(
-              result.fields.amountNet,
-              result.fields.amountVat,
-            );
-            next.amountVat = calculateVatAmount(next.amountNet, next.vatRate);
-            next.amountGross = calculateGrossFromRate(next.amountNet, next.vatRate);
-          } catch {
-            next.vatRate = "";
-          }
+      const { amountNet, amountVat, amountGross } = result.fields;
+      const warnings = [...result.warnings];
+      const next = { ...createEmptyPdfFields(), ...result.fields };
+      if (amountNet && amountVat) {
+        next.vatRate = findVatRate(amountNet, amountVat);
+        next.amountGross = addMoney(amountNet, amountVat);
+        if (amountGross && amountGross !== next.amountGross) {
+          warnings.push(
+            `Kwota brutto w PDF (${amountGross}) różni się od sumy netto i VAT. Sprawdź kwoty.`,
+          );
         }
-        return next;
-      });
-      setExtractionWarnings(result.warnings);
+      }
+      setPdfFields(next);
+      setExtractionWarnings(warnings);
       if (result.detected.length > 0) {
         toast.success(`Automatycznie uzupełniono ${result.detected.length} pól`);
       } else if (result.warnings.length > 0) {
@@ -188,25 +188,16 @@ export function UploadPanel() {
   }
 
   function updatePdf(key: string, value: string) {
+    setPdfFields((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function updateAmount(field: keyof AmountFields, value: string) {
     setPdfFields((prev) => {
-      const next = { ...prev, [key]: value };
-
-      if (key === "amountNet" || key === "vatRate") {
-        if (next.amountNet && next.vatRate) {
-          try {
-            next.amountVat = calculateVatAmount(next.amountNet, next.vatRate);
-            next.amountGross = calculateGrossFromRate(next.amountNet, next.vatRate);
-          } catch {
-            next.amountVat = "";
-            next.amountGross = "";
-          }
-        } else {
-          next.amountVat = "";
-          next.amountGross = "";
-        }
-      }
-
-      return next;
+      const { amountNet, vatRate, amountVat, amountGross } = recalculateAmounts(
+        { ...prev, [field]: value },
+        field,
+      );
+      return { ...prev, amountNet, vatRate, amountVat, amountGross };
     });
   }
 
@@ -386,7 +377,7 @@ export function UploadPanel() {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="upload-amount-net">
                       Netto <span className="text-destructive" aria-hidden="true">*</span>
@@ -399,31 +390,46 @@ export function UploadPanel() {
                       placeholder="0,00"
                       required
                       value={pdfFields.amountNet}
-                      onChange={(e) => updatePdf("amountNet", e.target.value)}
+                      onChange={(e) => updateAmount("amountNet", e.target.value)}
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="upload-vat-rate">
-                      VAT (%) <span className="text-destructive" aria-hidden="true">*</span>
-                      <span className="sr-only">(pole wymagane)</span>
-                    </Label>
-                    <div className="relative">
-                      <Input
-                        id="upload-vat-rate"
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="23"
-                        required
-                        className="pr-8 tabular-nums"
-                        value={pdfFields.vatRate}
-                        onChange={(e) => updatePdf("vatRate", e.target.value)}
-                      />
-                      <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground" aria-hidden="true">
-                        %
-                      </span>
-                    </div>
+                    <Label htmlFor="upload-currency">Waluta</Label>
+                    <CurrencySelect
+                      id="upload-currency"
+                      value={pdfFields.currency}
+                      onChange={(value) => updatePdf("currency", value)}
+                    />
                   </div>
                   <div className="space-y-1">
+                    <Label htmlFor="upload-vat-rate">Stawka VAT (%)</Label>
+                    <Input
+                      id="upload-vat-rate"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="kilka stawek"
+                      className="tabular-nums"
+                      value={pdfFields.vatRate}
+                      onChange={(e) => updateAmount("vatRate", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="upload-amount-vat">
+                      Kwota VAT <span className="text-destructive" aria-hidden="true">*</span>
+                      <span className="sr-only">(pole wymagane)</span>
+                    </Label>
+                    <Input
+                      id="upload-amount-vat"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      required
+                      className="tabular-nums"
+                      value={pdfFields.amountVat}
+                      onChange={(e) => updateAmount("amountVat", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
                     <Label htmlFor="upload-amount-gross">
                       Brutto <span className="text-destructive" aria-hidden="true">*</span>
                       <span className="sr-only">(pole wymagane, wyliczane automatycznie)</span>
@@ -442,7 +448,7 @@ export function UploadPanel() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Kwota VAT i Brutto są wyliczane automatycznie na podstawie Netto i stawki VAT.
+                  Stawka wylicza kwotę VAT. Przy kilku stawkach na fakturze wpisz samą kwotę VAT.
                 </p>
               </div>
             )}

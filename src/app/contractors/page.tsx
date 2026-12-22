@@ -63,6 +63,7 @@ import {
   useCategories,
 } from "@/lib/hooks/use-documents";
 import { contractorCreateSchema } from "@/lib/validators/schemas";
+import { formatBankAccountInput } from "@/lib/validators/iban";
 import { flattenCategories } from "@/lib/categories";
 import { QueryErrorState } from "@/components/query-error-state";
 import { useNotifications } from "@/components/notification-context";
@@ -566,16 +567,11 @@ function ContractorsPageContent() {
                   id="contractor-bank-account"
                   value={bankAccountNumber}
                   onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, "").slice(0, 26);
-                    let fmt = digits.slice(0, 2);
-                    for (let i = 2; i < digits.length; i += 4) {
-                      fmt += " " + digits.slice(i, i + 4);
-                    }
-                    setBankAccountNumber(fmt);
+                    setBankAccountNumber(formatBankAccountInput(e.target.value));
                     setAccountStatus(null);
                   }}
                   placeholder="00 0000 0000 0000 0000 0000 0000"
-                  maxLength={32}
+                  maxLength={42}
                   className="h-11 md:h-8"
                 />
                 <Button

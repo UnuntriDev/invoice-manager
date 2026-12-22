@@ -14,12 +14,12 @@ test.describe("Dokumenty", () => {
 
     await sheet.locator("#document-invoice-number").fill(invoiceNumber);
 
-    // Typ dokumentu — wybór z listy (seedowany "Faktura kosztowa")
+    // Typ dokumentu: wybór z listy (seedowany "Faktura kosztowa")
     await sheet.locator("#document-type").click();
     await page.getByRole("option", { name: "Faktura kosztowa" }).click();
     await expect(page.getByRole("option", { name: "Faktura kosztowa" })).toHaveCount(0);
 
-    // Kontrahent — wybór pierwszej dostępnej opcji
+    // Kontrahent: wybór pierwszej dostępnej opcji
     await sheet.locator("#document-contractor").click();
     const contractorOption = page.getByRole("option").first();
     await expect(contractorOption).toBeVisible();
@@ -39,7 +39,7 @@ test.describe("Dokumenty", () => {
     const row = page.getByRole("row", { name: new RegExp(invoiceNumber.replace(/\//g, "\\/")) });
     await expect(row).toBeVisible();
 
-    // Sprzątanie — menu akcji w wierszu → Usuń → potwierdzenie
+    // Sprzątanie: menu akcji w wierszu → Usuń → potwierdzenie
     await page
       .getByRole("button", { name: `Akcje dokumentu ${invoiceNumber}` })
       .click();

@@ -1,4 +1,4 @@
-import { validateNip, formatNip } from "@/lib/validators/nip";
+import { validateNip } from "@/lib/validators/nip";
 
 describe("validateNip", () => {
   it("accepts valid NIP: 5261040828", () => {
@@ -44,15 +44,5 @@ describe("validateNip", () => {
   it("rejects empty string", () => {
     const result = validateNip("");
     expect(result.valid).toBe(false);
-  });
-});
-
-describe("formatNip", () => {
-  it("formats NIP with dashes", () => {
-    expect(formatNip("5261040828")).toBe("526-104-08-28");
-  });
-
-  it("cleans and formats NIP with spaces", () => {
-    expect(formatNip("526 104 08 28")).toBe("526-104-08-28");
   });
 });

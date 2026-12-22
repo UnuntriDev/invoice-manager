@@ -1,5 +1,4 @@
-// Integracja z publicznym API wykazu podatników VAT ("biała lista") Ministerstwa Finansów.
-// https://wl-api.mf.gov.pl — nie wymaga klucza; limit ok. 100 zapytań/dobę na IP w trybie pojedynczym.
+// Wykaz podatników VAT Ministerstwa Finansów: https://wl-api.mf.gov.pl, bez klucza.
 
 const API_BASE = "https://wl-api.mf.gov.pl/api";
 const TIMEOUT_MS = 10_000;

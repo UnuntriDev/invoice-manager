@@ -103,6 +103,17 @@ export function useDeleteDocument() {
   });
 }
 
+export function useRejectDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      fetchJson(`/api/documents/${id}/reject`, { method: "POST" }),
+    onSuccess: () => {
+      invalidateDocumentViews(qc);
+    },
+  });
+}
+
 export function useDocumentTypes() {
   return useQuery({
     queryKey: ["documentTypes"],

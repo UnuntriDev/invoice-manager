@@ -125,6 +125,13 @@ model Document {
   @@index([invoiceNumber(ops: raw("gin_trgm_ops"))], type: Gin, map: "document_invoice_number_trgm")
 }
 
+// Numery faktur KSeF odrzuconych w buforze. Bez nich kolejne pobranie tego
+// samego zakresu dat dodałoby odrzuconą fakturę z powrotem.
+model RejectedKSeFInvoice {
+  ksefNumber String   @id
+  createdAt  DateTime @default(now())
+}
+
 // Trwały tombstone dla załącznika. Rekord powstaje w tej samej transakcji,
 // w której usuwany jest dokument. Fizyczny plik jest usuwany dopiero po commit.
 model AttachmentCleanupTask {

@@ -235,33 +235,35 @@ export async function updateDocument(id: string, data: DocumentUpdate) {
   });
 }
 
-export async function deleteDocument(id: string) {
-  const { deleted, fileKey } = await prisma.$transaction(async (transaction) => {
-    const document = await transaction.document.findUnique({
-      where: { id },
-      select: { fileKey: true },
-    });
-
-    if (!document) {
-      return {
-        deleted: await transaction.document.delete({ where: { id } }),
-        fileKey: null,
-      };
-    }
-
-    if (document.fileKey) {
-      await transaction.attachmentCleanupTask.upsert({
-        where: { fileKey: document.fileKey },
-        update: { nextAttemptAt: new Date(), lastError: null },
-        create: { fileKey: document.fileKey },
-      });
-    }
-
-    return {
-      deleted: await transaction.document.delete({ where: { id } }),
-      fileKey: document.fileKey,
-    };
+/**
+ * Usuwa rekord i w tej samej transakcji zleca usunięcie pliku. Plik znika
+ * dopiero po COMMIT, przez `processAttachmentCleanupTask`.
+ */
+export async function deleteDocumentRecord(
+  transaction: Prisma.TransactionClient,
+  id: string,
+) {
+  const document = await transaction.document.findUnique({
+    where: { id },
+    select: { fileKey: true },
   });
+  const fileKey = document?.fileKey ?? null;
+
+  if (fileKey) {
+    await transaction.attachmentCleanupTask.upsert({
+      where: { fileKey },
+      update: { nextAttemptAt: new Date(), lastError: null },
+      create: { fileKey },
+    });
+  }
+
+  return { deleted: await transaction.document.delete({ where: { id } }), fileKey };
+}
+
+export async function deleteDocument(id: string) {
+  const { deleted, fileKey } = await prisma.$transaction((transaction) =>
+    deleteDocumentRecord(transaction, id),
+  );
 
   // Cleanup po COMMIT; przy awarii reconciler ponowi
   if (fileKey) {

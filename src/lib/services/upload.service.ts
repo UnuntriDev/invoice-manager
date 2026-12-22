@@ -13,6 +13,7 @@ import {
   getUploadFileValidationError,
 } from "@/lib/validators/upload";
 import { validateUploadBuffer } from "@/lib/validators/upload-content";
+import { getTypeDirection } from "@/lib/services/document.service";
 import { resolveCategoryFromRules } from "@/lib/services/categorization-rule.service";
 import {
   createAttachmentLocation,
@@ -156,6 +157,7 @@ async function handleXmlUpload(
             unique_invoice: {
               invoiceNumber: parsed.invoiceNumber,
               contractorId: contractor.id,
+              direction,
             },
           },
         });
@@ -208,6 +210,7 @@ async function handleXmlUpload(
           data: {
             invoiceNumber: documentData.data.invoiceNumber,
             documentTypeId: documentData.data.documentTypeId,
+            direction,
             contractorId: documentData.data.contractorId,
             issueDate: new Date(
               `${documentData.data.issueDate}T00:00:00.000Z`
@@ -258,11 +261,13 @@ async function handlePdfUpload(buffer: Buffer, fileName: string, fileKey: string
       fileKey,
       buffer,
       async (transaction) => {
+        const direction = await getTypeDirection(transaction, data.documentTypeId);
         const existing = await transaction.document.findUnique({
           where: {
             unique_invoice: {
               invoiceNumber: data.invoiceNumber,
               contractorId: data.contractorId,
+              direction,
             },
           },
         });
@@ -292,6 +297,7 @@ async function handlePdfUpload(buffer: Buffer, fileName: string, fileKey: string
           data: {
             invoiceNumber: data.invoiceNumber,
             documentTypeId: data.documentTypeId,
+            direction,
             contractorId: data.contractorId,
             issueDate: new Date(`${data.issueDate}T00:00:00.000Z`),
             dueDate: new Date(`${data.dueDate}T00:00:00.000Z`),

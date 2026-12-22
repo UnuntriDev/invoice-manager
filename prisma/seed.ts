@@ -318,10 +318,18 @@ async function seedDatabase(tx: Prisma.TransactionClient) {
     },
   ];
 
-  for (const doc of documents) {
+  for (const document of documents) {
+    const doc = {
+      ...document,
+      direction:
+        document.documentTypeId === invoiceSales.id
+          ? ("RECEIVABLE" as const)
+          : ("PAYABLE" as const),
+    };
     await tx.document.upsert({
       where: {
         unique_invoice: {
+          direction: doc.direction,
           invoiceNumber: doc.invoiceNumber,
           contractorId: doc.contractorId,
         },
@@ -362,9 +370,8 @@ async function seedDatabase(tx: Prisma.TransactionClient) {
   console.log("  Harmonogram KSeF (3 wpisy: 1:00, 7:00, 13:00)");
 
   // Przykładowe reguły auto-kategoryzacji. Kontrahenci "Delikatesy Natura"
-  // i "Hurtownia Smakosz" istnieją tylko w mocku KSeF, więc po pobraniu
-  // z KSeF trafiają do bazy bez domyślnej kategorii i te reguły faktycznie
-  // przypisują im kategorie.
+  // i "Hurtownia Smakosz" istnieją tylko w przykładowym KSeF i nie mają
+  // domyślnej kategorii, więc przypisują im ją te reguły.
   const categorizationRules = [
     {
       pattern: "delikatesy",

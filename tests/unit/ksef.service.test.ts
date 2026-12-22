@@ -83,6 +83,7 @@ beforeEach(() => {
   mockRejectedFindMany.mockResolvedValue([]);
   mockDocumentTypeFindFirst.mockResolvedValue({
     id: "cost-type",
+    direction: "PAYABLE",
   });
   mockContractorUpsert.mockImplementation(
     async ({ where }: { where: { nip: string } }) => ({
@@ -164,6 +165,7 @@ describe("importKSeFBatch", () => {
 
     expect(mockDocumentCreateMany.mock.calls[0][0].data[0]).toMatchObject({
       categoryId: "packaging",
+      direction: "PAYABLE",
     });
   });
 

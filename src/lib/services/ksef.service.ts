@@ -177,6 +177,7 @@ async function importInvoiceChunk(
         return {
           invoiceNumber: invoice.invoiceNumber,
           documentTypeId: docType.id,
+          direction: docType.direction,
           contractorId: contractor.id,
           issueDate: new Date(`${invoice.issueDate}T00:00:00.000Z`),
           dueDate: new Date(`${invoice.dueDate}T00:00:00.000Z`),

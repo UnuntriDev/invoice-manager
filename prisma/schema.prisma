@@ -89,6 +89,9 @@ model Document {
   id                String         @id @default(cuid())
   invoiceNumber     String
   documentTypeId    String
+  // Kopia kierunku z typu, który jest niezmienny. Bez niej faktura kosztowa
+  // i sprzedażowa o tym samym numerze wyglądałyby jak duplikat.
+  direction         DocumentDirection
   documentType      DocumentType   @relation(fields: [documentTypeId], references: [id])
   contractorId      String
   contractor        Contractor     @relation(fields: [contractorId], references: [id])
@@ -113,7 +116,7 @@ model Document {
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
-  @@unique([invoiceNumber, contractorId], name: "unique_invoice")
+  @@unique([invoiceNumber, contractorId, direction], name: "unique_invoice")
   @@index([status])
   @@index([issueDate])
   @@index([dueDate])

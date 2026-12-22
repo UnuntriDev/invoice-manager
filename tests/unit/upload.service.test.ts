@@ -7,6 +7,10 @@ const mockContractor = {
   findUnique: jest.fn(),
 };
 
+const mockDocumentType = {
+  findUnique: jest.fn(),
+};
+
 const mockCategorizationRule = {
   findMany: jest.fn(),
 };
@@ -61,6 +65,7 @@ beforeEach(() => {
   mockRemoveAttachmentIfExists.mockResolvedValue(true);
   mockDocument.findUnique.mockResolvedValue(null);
   mockContractor.findUnique.mockResolvedValue({ defaultCategoryId: null });
+  mockDocumentType.findUnique.mockResolvedValue({ direction: "PAYABLE" });
   mockCategorizationRule.findMany.mockResolvedValue([]);
   mockDocument.create.mockResolvedValue({ id: "doc-1" });
   mockTransaction.mockImplementation(
@@ -68,12 +73,14 @@ beforeEach(() => {
       callback: (transaction: {
         document: typeof mockDocument;
         contractor: typeof mockContractor;
+        documentType: typeof mockDocumentType;
         categorizationRule: typeof mockCategorizationRule;
       }) => unknown
     ) =>
       callback({
         document: mockDocument,
         contractor: mockContractor,
+        documentType: mockDocumentType,
         categorizationRule: mockCategorizationRule,
       })
   );

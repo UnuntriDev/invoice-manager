@@ -1,6 +1,7 @@
 const mockQueryRaw = jest.fn();
 const mockUpdateMany = jest.fn();
 const mockFindMany = jest.fn();
+const mockCount = jest.fn();
 const mockTransaction = jest.fn();
 const mockRememberRejected = jest.fn();
 const mockDelete = jest.fn();
@@ -19,7 +20,7 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: mockTransaction,
-    document: { findMany: mockFindMany },
+    document: { findMany: mockFindMany, count: mockCount },
   },
 }));
 
@@ -53,12 +54,14 @@ it("accepts the complete locked batch atomically", async () => {
 
 it("returns a stable cursor page without raw XML or storage keys", async () => {
   mockFindMany.mockResolvedValue([{ id: "one" }, { id: "two" }, { id: "three" }]);
+  mockCount.mockResolvedValue(45);
 
   await expect(
     listBufferDocuments({ pageSize: 2, cursor: undefined }),
   ).resolves.toEqual({
     items: [{ id: "one" }, { id: "two" }],
     nextCursor: "two",
+    total: 45,
   });
   const query = mockFindMany.mock.calls[0][0];
   expect(query).toMatchObject({

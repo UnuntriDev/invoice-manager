@@ -264,13 +264,13 @@ export default function BufferPage() {
                   <div>
                     <dt className="text-xs text-muted-foreground">Netto</dt>
                     <dd className="mt-1 font-mono text-sm tabular-nums">
-                      {formatCurrency(doc.amountNet)}
+                      {formatCurrency(doc.amountNet, doc.currency)}
                     </dd>
                   </div>
                   <div className="text-right">
                     <dt className="text-xs text-muted-foreground">Brutto</dt>
                     <dd className="mt-1 font-mono text-sm font-semibold tabular-nums">
-                      {formatCurrency(doc.amountGross)}
+                      {formatCurrency(doc.amountGross, doc.currency)}
                     </dd>
                   </div>
                 </dl>
@@ -351,10 +351,10 @@ export default function BufferPage() {
                   <TableCell>{formatDate(doc.issueDate)}</TableCell>
                   <TableCell>{formatDate(doc.dueDate)}</TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {formatCurrency(doc.amountNet)}
+                    {formatCurrency(doc.amountNet, doc.currency)}
                   </TableCell>
                   <TableCell className="text-right font-mono font-semibold tabular-nums">
-                    {formatCurrency(doc.amountGross)}
+                    {formatCurrency(doc.amountGross, doc.currency)}
                   </TableCell>
                   <TableCell>
                     <Badge

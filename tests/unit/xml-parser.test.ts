@@ -55,7 +55,7 @@ describe("parseKSeFXml", () => {
     expect(result.lineItems[0].amountNet).toBe("6000.00");
   });
 
-  it("parses amounts from Podsumowanie", () => {
+  it("reads amounts from the fields the official schema puts directly in Fa", () => {
     const result = parseKSeFXml(sampleXml);
     expect(result.amountNet).toBe("12500.00");
     expect(result.amountVat).toBe("2875.00");
@@ -90,7 +90,7 @@ describe("parseKSeFXml", () => {
     const fa2 = sampleXml
       .replace("FA (3)", "FA (2)")
       .replace("<WariantFormularza>3", "<WariantFormularza>2")
-      .replace("2023/06/29/12648", "2022/05/05/10591");
+      .replace("2025/06/25/13775", "2023/06/29/12648");
 
     expect(parseKSeFXml(fa2)).toMatchObject({
       schemaVersion: 2,
@@ -111,5 +111,84 @@ describe("parseKSeFXml", () => {
       "Deklaracje DTD i encje XML nie są dozwolone",
     );
     expect(isKSeFXml(unsafe)).toBe(false);
+  });
+});
+
+describe("invoices that differ from the plain domestic case", () => {
+  function withAmounts(fields: string) {
+    return sampleXml.replace(
+      /<P_13_1>[\s\S]*<\/P_15>/,
+      fields,
+    );
+  }
+
+  it("adds up every tax base, including exempt and zero-rated sales", () => {
+    const result = parseKSeFXml(
+      withAmounts(
+        `<P_13_1>100.00</P_13_1><P_14_1>23.00</P_14_1>
+         <P_13_2>50.00</P_13_2><P_14_2>4.00</P_14_2>
+         <P_13_6_1>10.00</P_13_6_1><P_13_7>7.00</P_13_7><P_15>194.00</P_15>`,
+      ),
+    );
+
+    expect(result).toMatchObject({
+      amountNet: "167.00",
+      amountVat: "27.00",
+      amountGross: "194.00",
+    });
+  });
+
+  it("keeps negative amounts of a correction", () => {
+    const result = parseKSeFXml(
+      withAmounts(
+        "<P_13_1>-100.00</P_13_1><P_14_1>-23.00</P_14_1><P_15>-123.00</P_15>",
+      ),
+    );
+
+    expect(result.amountGross).toBe("-123.00");
+  });
+
+  it.each([
+    ["P_15 is missing", "<P_13_1>100.00</P_13_1>", "P_15"],
+    [
+      "the amounts do not add up",
+      "<P_13_1>100.00</P_13_1><P_14_1>23.00</P_14_1><P_15>999.00</P_15>",
+      "nie sumują się",
+    ],
+  ])("refuses the file instead of storing wrong amounts when %s", (_name, fields, message) => {
+    expect(() => parseKSeFXml(withAmounts(fields))).toThrow(message);
+  });
+
+  it("keeps text exactly as issued", () => {
+    const result = parseKSeFXml(
+      sampleXml
+        .replace("FV/2026/07/001", "1.10")
+        .replace("PackPol Sp. z o.o.", "Kowalski &amp; Syn &#8222;Dom&#8221;"),
+    );
+
+    expect(result.invoiceNumber).toBe("1.10");
+    expect(result.seller.name).toBe("Kowalski & Syn „Dom”");
+  });
+
+  it("accepts a rate symbol and a unit price finer than a grosz", () => {
+    const [item] = parseKSeFXml(
+      sampleXml
+        .replace("<P_9A>1200.00</P_9A>", "<P_9A>0.3517</P_9A>")
+        .replace("<P_12>23</P_12>", "<P_12>zw</P_12>"),
+    ).lineItems;
+
+    expect(item).toMatchObject({ unitPriceNet: "0.3517", vatRate: "zw" });
+  });
+
+  it("uses the earliest of several due dates and keeps the rest", () => {
+    const result = parseKSeFXml(
+      sampleXml.replace(
+        "<TerminPlatnosci>",
+        "<TerminPlatnosci><Termin>2026-09-09</Termin></TerminPlatnosci><TerminPlatnosci>",
+      ),
+    );
+
+    expect(result.dueDate).toBe("2026-08-09");
+    expect(result.dueDates).toEqual(["2026-08-09", "2026-09-09"]);
   });
 });

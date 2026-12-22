@@ -65,7 +65,7 @@ function invoice(overrides: Partial<KSeFInvoice> = {}): KSeFInvoice {
         quantity: 10,
         unitPriceNet: "100.00",
         amountNet: "1000.00",
-        vatRate: 23,
+        vatRate: "23",
       },
     ],
     amountNet: "1000.00",

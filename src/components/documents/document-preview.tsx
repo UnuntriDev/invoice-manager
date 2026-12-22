@@ -39,7 +39,12 @@ import {
 } from "@/components/ui/table";
 import { formatDocumentDate, formatDocumentDateTime } from "@/lib/dates";
 import { parseKSeFXml, type ParsedInvoice } from "@/lib/ksef/xml-parser";
-import { Decimal, formatCurrency, parseMoney } from "@/lib/money";
+import {
+  Decimal,
+  formatCurrency,
+  formatUnitPrice,
+  parseMoney,
+} from "@/lib/money";
 import { useDocument } from "@/lib/hooks/use-documents";
 import {
   sourceBadge,
@@ -73,23 +78,38 @@ function getXmlData(doc: DocumentDetail | DocumentRow): XmlInvoiceData | null {
   }
 }
 
-function formatOptionalCurrency(value: string | null | undefined): string {
+function formatOptionalCurrency(
+  value: string | null | undefined,
+  currency: string,
+): string {
   if (value == null || value.trim() === "") return "—";
 
   try {
-    return formatCurrency(value);
+    return formatCurrency(value, currency);
   } catch {
     return "—";
   }
 }
 
-function formatLineGross(amountNet: string, vatRate: number): string {
+// Dokumenty wgrane wcześniej mają stawkę zapisaną jako liczbę.
+function formatLineVatRate(vatRate: string | number): string {
+  const rate = String(vatRate);
+  if (!rate) return "—";
+  return /^\d+$/.test(rate) ? `${rate}%` : rate;
+}
+
+function formatLineGross(
+  amountNet: string,
+  vatRate: string | number,
+  currency: string,
+): string {
   try {
-    const multiplier = new Decimal(1).plus(
-      new Decimal(String(vatRate)).dividedBy(100),
-    );
+    // "0 KR", "zw", "oo" i "np" nie doliczają podatku.
+    const rate = Number.parseInt(String(vatRate), 10) || 0;
+    const multiplier = new Decimal(1).plus(new Decimal(rate).dividedBy(100));
     return formatCurrency(
       parseMoney(amountNet).times(multiplier).toDecimalPlaces(2).toFixed(2),
+      currency,
     );
   } catch {
     return "—";
@@ -173,9 +193,13 @@ function DocumentDataSection({
         )}
         <DataField label="Kategoria" value={doc.category?.name || "—"} />
         <DataField label="Źródło" value={source.label} />
-        {xmlData?.currency && (
-          <DataField label="Waluta" value={xmlData.currency} />
+        {(xmlData?.dueDates?.length ?? 0) > 1 && (
+          <DataField
+            label="Wszystkie terminy płatności"
+            value={xmlData!.dueDates!.map((date) => formatDocumentDate(date)).join(", ")}
+          />
         )}
+        <DataField label="Waluta" value={doc.currency} />
         <DataField
           label="Numer rachunku"
           value={doc.bankAccountNumber || xmlData?.bankAccountNumber || "—"}
@@ -193,9 +217,9 @@ function DocumentDataSection({
 
 function Summary({ doc }: { doc: DocumentRow }) {
   const amounts = [
-    { label: "Netto", value: formatOptionalCurrency(doc.amountNet) },
-    { label: "VAT", value: formatOptionalCurrency(doc.amountVat) },
-    { label: "Brutto", value: formatOptionalCurrency(doc.amountGross) },
+    { label: "Netto", value: formatOptionalCurrency(doc.amountNet, doc.currency) },
+    { label: "VAT", value: formatOptionalCurrency(doc.amountVat, doc.currency) },
+    { label: "Brutto", value: formatOptionalCurrency(doc.amountGross, doc.currency) },
   ];
 
   return (
@@ -257,7 +281,13 @@ function ExpandableItemName({
   );
 }
 
-function LineItems({ items }: { items: ParsedInvoice["lineItems"] }) {
+function LineItems({
+  items,
+  currency,
+}: {
+  items: ParsedInvoice["lineItems"];
+  currency: string;
+}) {
   if (items.length === 0) return null;
 
   return (
@@ -279,7 +309,7 @@ function LineItems({ items }: { items: ParsedInvoice["lineItems"] }) {
                 />
                 <p className="mt-1 text-xs leading-snug text-muted-foreground">
                   {item.unitPriceNet
-                    ? `${formatOptionalCurrency(item.unitPriceNet)} / ${item.unit || "szt."}`
+                    ? `${formatUnitPrice(item.unitPriceNet, currency)} / ${item.unit || "szt."}`
                     : "—"}
                 </p>
               </div>
@@ -295,21 +325,19 @@ function LineItems({ items }: { items: ParsedInvoice["lineItems"] }) {
               <div className="text-right">
                 <dt className="text-xs text-muted-foreground">VAT</dt>
                 <dd className="mt-1 text-sm font-medium tabular-nums">
-                  {item.vatRate != null ? `${item.vatRate}%` : "—"}
+                  {formatLineVatRate(item.vatRate ?? "")}
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-muted-foreground">Netto</dt>
                 <dd className="mt-1 font-mono text-sm tabular-nums">
-                  {formatOptionalCurrency(item.amountNet)}
+                  {formatOptionalCurrency(item.amountNet, currency)}
                 </dd>
               </div>
               <div className="text-right">
                 <dt className="text-xs text-muted-foreground">Brutto</dt>
                 <dd className="mt-1 font-mono text-sm font-semibold tabular-nums">
-                  {item.vatRate != null
-                    ? formatLineGross(item.amountNet, item.vatRate)
-                    : "—"}
+                  {formatLineGross(item.amountNet, item.vatRate, currency)}
                 </dd>
               </div>
             </dl>
@@ -340,7 +368,7 @@ function LineItems({ items }: { items: ParsedInvoice["lineItems"] }) {
                   />
                   <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
                     {item.unitPriceNet
-                      ? `${formatOptionalCurrency(item.unitPriceNet)} / ${item.unit || "szt."}`
+                      ? `${formatUnitPrice(item.unitPriceNet, currency)} / ${item.unit || "szt."}`
                       : "—"}
                   </p>
                 </TableCell>
@@ -348,15 +376,13 @@ function LineItems({ items }: { items: ParsedInvoice["lineItems"] }) {
                   {item.quantity ?? "—"}
                 </TableCell>
                 <TableCell className="px-2 text-right align-top text-xs tabular-nums">
-                  {formatOptionalCurrency(item.amountNet)}
+                  {formatOptionalCurrency(item.amountNet, currency)}
                 </TableCell>
                 <TableCell className="px-2 text-right align-top tabular-nums">
-                  {item.vatRate != null ? `${item.vatRate}%` : "—"}
+                  {formatLineVatRate(item.vatRate ?? "")}
                 </TableCell>
                 <TableCell className="px-2 text-right align-top text-xs font-medium tabular-nums">
-                  {item.vatRate != null
-                    ? formatLineGross(item.amountNet, item.vatRate)
-                    : "—"}
+                  {formatLineGross(item.amountNet, item.vatRate, currency)}
                 </TableCell>
               </TableRow>
             ))}
@@ -570,7 +596,12 @@ export function DocumentPreview({
             <ContractorSection doc={resolvedDoc} />
             <DocumentDataSection doc={resolvedDoc} xmlData={xmlData} />
             <Summary doc={resolvedDoc} />
-            {xmlData?.lineItems && <LineItems items={xmlData.lineItems} />}
+            {xmlData?.lineItems && (
+              <LineItems
+                items={xmlData.lineItems}
+                currency={resolvedDoc.currency}
+              />
+            )}
             {isPdf && (
               <Section title="Podgląd załącznika">
                 <PdfViewerLazy documentId={resolvedDoc.id} />

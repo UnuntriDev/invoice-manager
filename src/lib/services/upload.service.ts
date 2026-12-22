@@ -23,6 +23,7 @@ import { sanitizeUploadFileName } from "@/lib/storage/attachment-filename";
 import { logAttachmentCleanupError } from "@/lib/storage/attachment-logger";
 import { ValidationError } from "@/lib/errors/validation-errors";
 import { getCompanyNip } from "@/lib/env";
+import { importableBankAccount } from "@/lib/validators/iban";
 
 export { ValidationError } from "@/lib/errors/validation-errors";
 
@@ -183,7 +184,8 @@ async function handleXmlUpload(
           amountNet: parsed.amountNet,
           amountVat: parsed.amountVat,
           amountGross: parsed.amountGross,
-          bankAccountNumber: parsed.bankAccountNumber || "",
+          currency: parsed.currency,
+          bankAccountNumber: importableBankAccount(parsed.bankAccountNumber),
           categoryId:
             contractor.defaultCategoryId ??
             (await resolveCategoryFromRules(transaction, {
@@ -212,6 +214,7 @@ async function handleXmlUpload(
             amountNet: parseMoney(documentData.data.amountNet),
             amountVat: parseMoney(documentData.data.amountVat),
             amountGross: parseMoney(documentData.data.amountGross),
+            currency: documentData.data.currency,
             bankAccountNumber: documentData.data.bankAccountNumber || null,
             categoryId: documentData.data.categoryId,
             source: "UPLOAD",
@@ -293,6 +296,7 @@ async function handlePdfUpload(buffer: Buffer, fileName: string, fileKey: string
             amountNet: parseMoney(data.amountNet),
             amountVat: parseMoney(data.amountVat),
             amountGross: parseMoney(data.amountGross),
+            currency: data.currency,
             bankAccountNumber: data.bankAccountNumber || null,
             categoryId: resolvedCategoryId || null,
             source: "UPLOAD",

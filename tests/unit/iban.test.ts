@@ -1,4 +1,8 @@
-import { validateBankAccount, formatBankAccount } from "@/lib/validators/iban";
+import {
+  formatBankAccountInput,
+  importableBankAccount,
+  validateBankAccount,
+} from "@/lib/validators/iban";
 
 describe("validateBankAccount", () => {
   it("accepts valid NRB (26 digits)", () => {
@@ -35,14 +39,26 @@ describe("validateBankAccount", () => {
   });
 });
 
-describe("formatBankAccount", () => {
-  it("formats 26-digit account with spaces", () => {
-    const formatted = formatBankAccount("61109010140000071219812874");
-    expect(formatted).toBe("61 1090 1014 0000 0712 1981 2874");
+describe("foreign accounts", () => {
+  it("accepts a foreign IBAN and still checks its checksum", () => {
+    expect(validateBankAccount("DE89 3704 0044 0532 0130 00")).toEqual({ valid: true });
+    expect(validateBankAccount("DE88370400440532013000").valid).toBe(false);
   });
 
-  it("strips PL prefix before formatting", () => {
-    const formatted = formatBankAccount("PL61109010140000071219812874");
-    expect(formatted).toBe("61 1090 1014 0000 0712 1981 2874");
+  it("drops an account outside the IBAN format instead of failing", () => {
+    expect(importableBankAccount("US-123456789012")).toBeNull();
+    expect(importableBankAccount("PL61109010140000071219812874")).toBe(
+      "61109010140000071219812874",
+    );
+  });
+
+  it("keeps the country code while typing", () => {
+    expect(formatBankAccountInput("d")).toBe("D");
+    expect(formatBankAccountInput("de89370400440532013000")).toBe(
+      "DE89 3704 0044 0532 0130 00",
+    );
+    expect(formatBankAccountInput("61109010140000071219812874")).toBe(
+      "61 1090 1014 0000 0712 1981 2874",
+    );
   });
 });

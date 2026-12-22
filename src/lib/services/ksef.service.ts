@@ -184,6 +184,7 @@ async function importInvoiceChunk(
           amountNet: parseMoney(invoice.amountNet),
           amountVat: parseMoney(invoice.amountVat),
           amountGross: parseMoney(invoice.amountGross),
+          currency: invoice.currency,
           bankAccountNumber: invoice.bankAccountNumber,
           categoryId:
             contractor.defaultCategoryId ??

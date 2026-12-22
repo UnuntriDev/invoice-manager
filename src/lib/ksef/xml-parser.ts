@@ -1,12 +1,14 @@
 import { XMLParser } from "fast-xml-parser";
-import { Decimal, normalizeMoney } from "@/lib/money";
+import { Decimal, parseMoney } from "@/lib/money";
 
 export interface ParsedInvoice {
   schemaVersion: number;
   invoiceNumber: string;
   issueDate: string;
   saleDate: string;
+  /** Najwcześniejszy termin; komplet jest w `dueDates`. */
   dueDate?: string;
+  dueDates: string[];
   currency: string;
   seller: {
     nip: string;
@@ -23,34 +25,17 @@ export interface ParsedInvoice {
     description: string;
     unit?: string;
     quantity: number;
+    /** Do 8 miejsc po przecinku, więc nie jest kwotą w groszach. */
     unitPriceNet: string;
     amountNet: string;
-    vatRate: number;
+    /** Wartość P_12 ze schematu, np. "23", "0 KR", "zw", "np I". */
+    vatRate: string;
   }>;
   amountNet: string;
   amountVat: string;
   amountGross: string;
   bankAccountNumber?: string;
 }
-
-const parserOptions = {
-  ignoreAttributes: false,
-  attributeNamePrefix: "@_",
-  removeNSPrefix: true,
-  parseTagValue: true,
-  trimValues: true,
-  numberParseOptions: {
-    leadingZeros: false,
-    hex: false,
-    eNotation: false,
-    skipLike: /^\d{10,}$/,
-  },
-  isArray: (name: string) => {
-    return name === "FaWiersz";
-  },
-  processEntities: false,
-  maxNestedTags: 100,
-};
 
 export const MAX_KSEF_XML_CHARACTERS = 2_000_000;
 
@@ -66,152 +51,213 @@ export function assertSafeKSeFXml(xmlString: string): void {
   }
 }
 
-export function parseKSeFXml(xmlString: string): ParsedInvoice {
-  assertSafeKSeFXml(xmlString);
-  const parser = new XMLParser(parserOptions);
-  const parsed = parser.parse(xmlString, true);
+type XmlNode = Record<string, unknown>;
 
-  const faktura = parsed.Faktura;
-  if (!faktura) {
-    throw new Error("Nieprawidłowy format XML: brak elementu głównego 'Faktura'");
+const REPEATED_ELEMENTS = new Set([
+  "FaWiersz",
+  "TerminPlatnosci",
+  "RachunekBankowy",
+]);
+
+const parser = new XMLParser({
+  ignoreAttributes: true,
+  removeNSPrefix: true,
+  // Wszystko zostaje tekstem: konwersja na liczby zmieniłaby numer "1.10" w "1.1".
+  parseTagValue: false,
+  trimValues: true,
+  isArray: (name) => REPEATED_ELEMENTS.has(name),
+  // Encje dekodujemy sami, już po odrzuceniu deklaracji DTD.
+  processEntities: false,
+  tagValueProcessor: (_name, value) => decodeXmlEntities(value),
+  maxNestedTags: 100,
+});
+
+// Podstawy opodatkowania i kwoty VAT leżą w schemacie bezpośrednio w <Fa>.
+// Pola P_14_xW to VAT przeliczony na złote, więc nie wchodzą do sumy.
+const NET_FIELDS = [
+  "P_13_1",
+  "P_13_2",
+  "P_13_3",
+  "P_13_4",
+  "P_13_5",
+  "P_13_6_1",
+  "P_13_6_2",
+  "P_13_6_3",
+  "P_13_7",
+  "P_13_8",
+  "P_13_9",
+  "P_13_10",
+  "P_13_11",
+];
+const VAT_FIELDS = ["P_14_1", "P_14_2", "P_14_3", "P_14_4", "P_14_5"];
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+function decodeXmlEntities(value: string): string {
+  return value.replace(
+    /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi,
+    (entity, hex?: string, decimal?: string, name?: string) => {
+      if (name) return NAMED_ENTITIES[name.toLowerCase()];
+      const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    },
+  );
+}
+
+function node(parent: XmlNode, name: string): XmlNode | undefined {
+  const value = parent[name];
+  return typeof value === "object" && value !== null
+    ? (value as XmlNode)
+    : undefined;
+}
+
+function nodes(parent: XmlNode | undefined, name: string): XmlNode[] {
+  const value = parent?.[name];
+  return Array.isArray(value)
+    ? value.filter((item) => typeof item === "object" && item !== null)
+    : [];
+}
+
+function text(parent: XmlNode | undefined, name: string): string {
+  const value = parent?.[name];
+  return typeof value === "string" ? value : "";
+}
+
+function readMoney(parent: XmlNode, name: string): Decimal | null {
+  const value = text(parent, name);
+  if (!value) return null;
+  try {
+    return parseMoney(value);
+  } catch {
+    throw new Error(`Nieprawidłowa kwota w polu ${name}: ${value}`);
   }
+}
 
-  const naglowek = faktura.Naglowek;
-  const schemaVersion = naglowek?.WariantFormularza || 2;
+function sumFields(parent: XmlNode, names: string[]): Decimal | null {
+  const amounts = names
+    .map((name) => readMoney(parent, name))
+    .filter((amount) => amount !== null);
+  return amounts.length > 0 ? Decimal.sum(...amounts) : null;
+}
 
-  const podmiot1 = faktura.Podmiot1;
-  if (!podmiot1) {
-    throw new Error("Brak danych sprzedawcy (Podmiot1)");
-  }
+/**
+ * Kwota brutto pochodzi wprost z P_15. Brak albo niezgodność kwot kończy się
+ * błędem: faktura zapisana z zerem byłaby gorsza niż odrzucona.
+ */
+function readAmounts(fa: XmlNode, rows: XmlNode[]) {
+  const gross = readMoney(fa, "P_15");
+  if (!gross) throw new Error("Brak kwoty należności ogółem (P_15)");
 
-  const seller = extractParty(podmiot1);
+  let net = sumFields(fa, NET_FIELDS);
+  let vat = sumFields(fa, VAT_FIELDS) ?? new Decimal(0);
 
-  const podmiot2 = faktura.Podmiot2;
-  if (!podmiot2) {
-    throw new Error("Brak danych nabywcy (Podmiot2)");
-  }
-
-  const buyer = extractParty(podmiot2);
-
-  const fa = faktura.Fa;
-  if (!fa) {
-    throw new Error("Brak danych faktury (Fa)");
-  }
-
-  const invoiceNumber = String(fa.P_2 || "");
-  const issueDate = String(fa.P_1 || "");
-  const saleDate = String(fa.P_6 || issueDate);
-  const currency = String(fa.KodWaluty || "PLN");
-
-  let dueDate: string | undefined;
-  if (fa.Platnosc?.TerminPlatnosci?.Termin) {
-    dueDate = String(fa.Platnosc.TerminPlatnosci.Termin);
-  }
-
-  let bankAccountNumber: string | undefined;
-  if (fa.Platnosc?.RachunekBankowy?.NrRB) {
-    bankAccountNumber = String(fa.Platnosc.RachunekBankowy.NrRB);
-  }
-
-  const faWiersze = fa.FaWiersze;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Wynik parsera XML ma dynamiczny kształt zależny od wariantu FA.
-  const rawItems: any[] = faWiersze?.FaWiersz || [];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Elementy FA(2)/FA(3) nie mają wspólnego typu generowanego ze schematu.
-  const lineItems = rawItems.map((item: any) => ({
-    lineNumber: Number(item.NrWiersza || 0),
-    description: String(item.P_7 || ""),
-    unit: item.P_8A ? String(item.P_8A) : undefined,
-    quantity: Number(item.P_8B || 0),
-    unitPriceNet: normalizeMoney(String(item.P_9A || "0")),
-    amountNet: normalizeMoney(String(item.P_11 || item.P_11A || "0")),
-    vatRate: Number(item.P_12 || 0),
-  }));
-
-  const podsumowanie = fa.Podsumowanie || {};
-  let amountNet = new Decimal(0);
-  let amountVat = new Decimal(0);
-
-  for (let i = 1; i <= 11; i++) {
-    const netKey = `P_13_${i}`;
-    const vatKey = `P_14_${i}`;
-    if (podsumowanie[netKey]) {
-      amountNet = amountNet.plus(String(podsumowanie[netKey]));
+  if (!net) {
+    const rowAmounts = rows.map((row) => readMoney(row, "P_11"));
+    if (rowAmounts.length === 0 || rowAmounts.includes(null)) {
+      throw new Error("Brak kwoty netto (P_13) na fakturze");
     }
-    if (podsumowanie[vatKey]) {
-      amountVat = amountVat.plus(String(podsumowanie[vatKey]));
-    }
+    net = Decimal.sum(...rowAmounts.filter((amount) => amount !== null));
+    vat = gross.minus(net);
   }
 
-  if (lineItems.length > 0 && (amountNet.isZero() || amountVat.isZero())) {
-    if (amountNet.isZero()) {
-      amountNet = lineItems.reduce(
-        (sum, item) => sum.plus(item.amountNet),
-        new Decimal(0)
-      );
-    }
-    if (amountVat.isZero()) {
-      amountVat = lineItems.reduce((sum, item) => {
-        return sum.plus(
-          new Decimal(item.amountNet)
-            .times(String(item.vatRate))
-            .dividedBy(100)
-            .toDecimalPlaces(2)
-        );
-      }, new Decimal(0));
-    }
+  if (!net.plus(vat).equals(gross)) {
+    throw new Error(
+      `Netto ${net.toFixed(2)} i VAT ${vat.toFixed(2)} nie sumują się do kwoty należności ${gross.toFixed(2)} (P_15)`,
+    );
   }
-
-  const amountGross = amountNet.plus(amountVat);
 
   return {
-    schemaVersion,
-    invoiceNumber,
-    issueDate,
-    saleDate,
-    dueDate,
-    currency,
-    seller,
-    buyer,
-    lineItems,
-    amountNet: amountNet.toFixed(2),
-    amountVat: amountVat.toFixed(2),
-    amountGross: amountGross.toFixed(2),
-    bankAccountNumber,
+    amountNet: net.toFixed(2),
+    amountVat: vat.toFixed(2),
+    amountGross: gross.toFixed(2),
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Struktura Podmiot różni się między wariantami dokumentu XML.
-function extractParty(podmiot: any): { nip: string; name: string; address?: string } {
-  const dane = podmiot.DaneIdentyfikacyjne || {};
-  const adres = podmiot.Adres || {};
-
-  const nip = String(dane.NIP || "");
-  const name = dane.Nazwa
-    ? String(dane.Nazwa)
-    : dane.ImiePierwsze
-      ? `${dane.ImiePierwsze || ""} ${dane.Nazwisko || ""}`.trim()
-      : "";
-
-  let address: string | undefined;
-  if (adres.AdresL1 || adres.AdresL2) {
-    address = [adres.AdresL1, adres.AdresL2].filter(Boolean).join(", ");
-  } else if (adres.Ulica || adres.Miejscowosc) {
-    const parts = [
-      adres.Ulica,
-      adres.NrDomu,
-      adres.NrLokalu ? `/${adres.NrLokalu}` : "",
-      adres.KodPocztowy,
-      adres.Miejscowosc,
-    ].filter(Boolean);
-    address = parts.join(" ");
-  }
-
-  return { nip, name: String(name || "Nieznany"), address };
+function parseLineItem(row: XmlNode): ParsedInvoice["lineItems"][number] {
+  return {
+    lineNumber: Number(text(row, "NrWierszaFa") || 0),
+    description: text(row, "P_7"),
+    unit: text(row, "P_8A") || undefined,
+    quantity: Number(text(row, "P_8B") || 0),
+    unitPriceNet: text(row, "P_9A"),
+    amountNet: readMoney(row, "P_11")?.toFixed(2) ?? "",
+    vatRate: text(row, "P_12"),
+  };
 }
 
+function extractParty(party: XmlNode): ParsedInvoice["seller"] {
+  const identity = node(party, "DaneIdentyfikacyjne");
+  const address = node(party, "Adres");
+
+  return {
+    nip: text(identity, "NIP"),
+    name: text(identity, "Nazwa") || "Nieznany",
+    address:
+      [text(address, "AdresL1"), text(address, "AdresL2")]
+        .filter(Boolean)
+        .join(", ") || undefined,
+  };
+}
+
+function parseInvoiceRoot(xmlString: string): XmlNode {
+  assertSafeKSeFXml(xmlString);
+  const invoice = node(parser.parse(xmlString, true) as XmlNode, "Faktura");
+  if (!invoice) {
+    throw new Error("Nieprawidłowy format XML: brak elementu głównego 'Faktura'");
+  }
+  return invoice;
+}
+
+/** Czyta fakturę FA(2) lub FA(3) według schematów opublikowanych na crd.gov.pl. */
+export function parseKSeFXml(xmlString: string): ParsedInvoice {
+  const invoice = parseInvoiceRoot(xmlString);
+
+  const seller = node(invoice, "Podmiot1");
+  if (!seller) throw new Error("Brak danych sprzedawcy (Podmiot1)");
+  const buyer = node(invoice, "Podmiot2");
+  if (!buyer) throw new Error("Brak danych nabywcy (Podmiot2)");
+  const fa = node(invoice, "Fa");
+  if (!fa) throw new Error("Brak danych faktury (Fa)");
+
+  const rows = nodes(fa, "FaWiersz");
+  const payment = node(fa, "Platnosc");
+  const issueDate = text(fa, "P_1");
+  const dueDates = nodes(payment, "TerminPlatnosci")
+    .map((term) => text(term, "Termin"))
+    .filter(Boolean)
+    .sort();
+
+  return {
+    schemaVersion: Number(
+      text(node(invoice, "Naglowek"), "WariantFormularza") || 2,
+    ),
+    invoiceNumber: text(fa, "P_2"),
+    issueDate,
+    saleDate: text(fa, "P_6") || issueDate,
+    dueDate: dueDates[0],
+    dueDates,
+    currency: text(fa, "KodWaluty") || "PLN",
+    seller: extractParty(seller),
+    buyer: extractParty(buyer),
+    lineItems: rows.map(parseLineItem),
+    ...readAmounts(fa, rows),
+    bankAccountNumber:
+      nodes(payment, "RachunekBankowy")
+        .map((account) => text(account, "NrRB"))
+        .find(Boolean),
+  };
+}
+
+/** Rozpoznaje rodzaj pliku. Błędy w treści faktury zgłasza dopiero `parseKSeFXml`. */
 export function isKSeFXml(content: string): boolean {
   try {
-    parseKSeFXml(content);
+    parseInvoiceRoot(content);
     return true;
   } catch {
     return false;

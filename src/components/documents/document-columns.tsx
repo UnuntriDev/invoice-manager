@@ -47,6 +47,7 @@ export interface DocumentRow {
   amountNet: string;
   amountVat: string;
   amountGross: string;
+  currency: string;
   categoryId: string | null;
   category: { id: string; name: string; parentId: string | null } | null;
   source: "KSEF" | "UPLOAD" | "MANUAL";
@@ -216,9 +217,9 @@ export function getColumns(
     {
       accessorKey: "amountNet",
       header: () => <div className="text-right">Netto</div>,
-      cell: ({ getValue }) => (
+      cell: ({ getValue, row }) => (
         <div className="text-right font-mono tabular-nums">
-          {formatCurrency(getValue<string>())}
+          {formatCurrency(getValue<string>(), row.original.currency)}
         </div>
       ),
       size: 120,
@@ -226,9 +227,9 @@ export function getColumns(
     {
       accessorKey: "amountVat",
       header: () => <div className="text-right">VAT</div>,
-      cell: ({ getValue }) => (
+      cell: ({ getValue, row }) => (
         <div className="text-right font-mono tabular-nums">
-          {formatCurrency(getValue<string>())}
+          {formatCurrency(getValue<string>(), row.original.currency)}
         </div>
       ),
       size: 100,
@@ -236,9 +237,9 @@ export function getColumns(
     {
       accessorKey: "amountGross",
       header: () => <div className="text-right">Brutto</div>,
-      cell: ({ getValue }) => (
+      cell: ({ getValue, row }) => (
         <div className="text-right font-mono font-semibold tabular-nums">
-          {formatCurrency(getValue<string>())}
+          {formatCurrency(getValue<string>(), row.original.currency)}
         </div>
       ),
       size: 128,

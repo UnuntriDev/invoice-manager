@@ -3,6 +3,7 @@ import {
   KSeFFetchParams,
   KSeFInvoice,
   KSeFInvoiceLineItem,
+  KSeFParty,
 } from "./ksef-client.interface";
 import { Decimal } from "@/lib/money";
 import { createHash } from "crypto";
@@ -90,72 +91,79 @@ function generateInvoiceNumber(type: "COST" | "SALES", date: string, index: numb
   return `${prefix}/${year}/${month}/${String(index).padStart(3, "0")}`;
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function partyXml(party: KSeFParty): string {
+  const [street = "", city = ""] = (party.address ?? "").split(", ");
+  return `<DaneIdentyfikacyjne>
+      <NIP>${party.nip}</NIP>
+      <Nazwa>${escapeXml(party.name)}</Nazwa>
+    </DaneIdentyfikacyjne>
+    <Adres>
+      <KodKraju>PL</KodKraju>
+      <AdresL1>${escapeXml(street)}</AdresL1>
+      <AdresL2>${escapeXml(city)}</AdresL2>
+    </Adres>`;
+}
+
 function generateMockXml(invoice: Omit<KSeFInvoice, "xmlContent">): string {
   const lineItemsXml = invoice.lineItems
     .map(
       (item) => `
-      <FaWiersz>
-        <NrWiersza>${item.lineNumber}</NrWiersza>
-        <P_7>${item.description}</P_7>
-        <P_8A>${item.unit}</P_8A>
-        <P_8B>${item.quantity}</P_8B>
-        <P_9A>${item.unitPriceNet}</P_9A>
-        <P_11>${item.amountNet}</P_11>
-        <P_12>${item.vatRate}</P_12>
-      </FaWiersz>`
+    <FaWiersz>
+      <NrWierszaFa>${item.lineNumber}</NrWierszaFa>
+      <P_7>${escapeXml(item.description)}</P_7>
+      <P_8A>${escapeXml(item.unit ?? "szt")}</P_8A>
+      <P_8B>${item.quantity}</P_8B>
+      <P_9A>${item.unitPriceNet}</P_9A>
+      <P_11>${item.amountNet}</P_11>
+      <P_12>${item.vatRate}</P_12>
+    </FaWiersz>`
     )
     .join("");
+  // P_13_1/P_14_1 to stawka podstawowa, P_13_2/P_14_2 pierwsza obniżona.
+  const rateIndex = invoice.lineItems[0]?.vatRate === "8" ? 2 : 1;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<Faktura xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">
+<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
   <Naglowek>
     <KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>
     <WariantFormularza>3</WariantFormularza>
-    <DataWytworzeniaFa>${invoice.issueDate}T12:00:00</DataWytworzeniaFa>
-    <SystemInfo>MockKSeF v1.0</SystemInfo>
+    <DataWytworzeniaFa>${invoice.issueDate}T12:00:00Z</DataWytworzeniaFa>
+    <SystemInfo>MockKSeF</SystemInfo>
   </Naglowek>
   <Podmiot1>
-    <DaneIdentyfikacyjne>
-      <NIP>${invoice.seller.nip}</NIP>
-      <Nazwa>${invoice.seller.name}</Nazwa>
-    </DaneIdentyfikacyjne>
-    <Adres>
-      <KodKraju>PL</KodKraju>
-      <AdresL1>${invoice.seller.address?.split(",")[0] || ""}</AdresL1>
-      <AdresL2>${invoice.seller.address?.split(",")[1]?.trim() || ""}</AdresL2>
-    </Adres>
+    ${partyXml(invoice.seller)}
   </Podmiot1>
   <Podmiot2>
-    <DaneIdentyfikacyjne>
-      <NIP>${invoice.buyer.nip}</NIP>
-      <Nazwa>${invoice.buyer.name}</Nazwa>
-    </DaneIdentyfikacyjne>
-    <Adres>
-      <KodKraju>PL</KodKraju>
-      <AdresL1>${invoice.buyer.address?.split(",")[0] || ""}</AdresL1>
-      <AdresL2>${invoice.buyer.address?.split(",")[1]?.trim() || ""}</AdresL2>
-    </Adres>
+    ${partyXml(invoice.buyer)}
+    <JST>2</JST>
+    <GV>2</GV>
   </Podmiot2>
   <Fa>
     <KodWaluty>${invoice.currency}</KodWaluty>
     <P_1>${invoice.issueDate}</P_1>
-    <P_2>${invoice.invoiceNumber}</P_2>
+    <P_2>${escapeXml(invoice.invoiceNumber)}</P_2>
     <P_6>${invoice.saleDate}</P_6>
-    <P_15>VAT</P_15>
-    <AdnotacjeVAT>
-      <P_16>2</P_16><P_17>2</P_17><P_18>2</P_18><P_18A>2</P_18A>
-      <P_19>2</P_19><P_22>2</P_22><P_23>2</P_23><P_PMarzy>2</P_PMarzy>
-    </AdnotacjeVAT>
-    <RodzajFaktury>VAT</RodzajFaktury>
-    <FaWiersze>
-      <LiczbaWierszyFaktur>${invoice.lineItems.length}</LiczbaWierszyFaktur>
-      <WartoscWierszyFaktur1>${invoice.amountNet}</WartoscWierszyFaktur1>
-      ${lineItemsXml}
-    </FaWiersze>
-    <Podsumowanie>
-      <P_13_1>${invoice.amountNet}</P_13_1>
-      <P_14_1>${invoice.amountVat}</P_14_1>
-    </Podsumowanie>
+    <P_13_${rateIndex}>${invoice.amountNet}</P_13_${rateIndex}>
+    <P_14_${rateIndex}>${invoice.amountVat}</P_14_${rateIndex}>
+    <P_15>${invoice.amountGross}</P_15>
+    <Adnotacje>
+      <P_16>2</P_16>
+      <P_17>2</P_17>
+      <P_18>2</P_18>
+      <P_18A>2</P_18A>
+      <Zwolnienie><P_19N>1</P_19N></Zwolnienie>
+      <NoweSrodkiTransportu><P_22N>1</P_22N></NoweSrodkiTransportu>
+      <P_23>2</P_23>
+      <PMarzy><P_PMarzyN>1</P_PMarzyN></PMarzy>
+    </Adnotacje>
+    <RodzajFaktury>VAT</RodzajFaktury>${lineItemsXml}
     <Platnosc>
       <TerminPlatnosci><Termin>${invoice.dueDate}</Termin></TerminPlatnosci>
       <FormaPlatnosci>6</FormaPlatnosci>
@@ -222,7 +230,7 @@ export class MockKSeFClient implements IKSeFClient {
           quantity,
           unitPriceNet: new Decimal(product.price).toFixed(2),
           amountNet,
-          vatRate: isCost ? 23 : 8,
+          vatRate: isCost ? "23" : "8",
         });
       }
 

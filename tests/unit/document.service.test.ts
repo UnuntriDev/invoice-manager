@@ -55,6 +55,7 @@ const baseDocData = {
   amountNet: "1000.00",
   amountVat: "230.00",
   amountGross: "1230.00",
+  currency: "PLN",
   bankAccountNumber: "",
 };
 

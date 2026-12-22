@@ -35,12 +35,9 @@ import {
   type DocumentFormValues,
 } from "@/lib/validators/schemas";
 import type { z } from "zod";
-import {
-  calculateGrossFromRate,
-  calculateVatAmount,
-  inferVatRate,
-  parsePercentage,
-} from "@/lib/money";
+import { findVatRate, recalculateAmounts, type AmountFields } from "@/lib/money";
+import { formatBankAccountInput } from "@/lib/validators/iban";
+import { CurrencySelect } from "@/components/documents/currency-select";
 import { flattenCategories } from "@/lib/categories";
 import { formatZonedIsoDate } from "@/lib/cron/timezone";
 
@@ -52,30 +49,13 @@ interface Props {
   editDocument?: DocumentRow | null;
 }
 
-function getInitialVatRate(editDocument?: DocumentRow | null) {
-  if (!editDocument) return { value: "23", error: null as string | null };
-  try {
-    return {
-      value: inferVatRate(
-        String(editDocument.amountNet),
-        String(editDocument.amountVat),
-      ),
-      error: null as string | null,
-    };
-  } catch {
-    return {
-      value: "",
-      error: "Nie można wyznaczyć stawki VAT z zapisanych kwot",
-    };
-  }
-}
-
 export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
-  const initialVatRate = getInitialVatRate(editDocument);
-  const [vatRate, setVatRate] = useState(initialVatRate.value);
-  const [vatRateError, setVatRateError] = useState<string | null>(
-    initialVatRate.error,
+  const [vatRate, setVatRate] = useState(() =>
+    editDocument
+      ? findVatRate(String(editDocument.amountNet), String(editDocument.amountVat))
+      : "23",
   );
+  const [amountError, setAmountError] = useState<string | null>(null);
   const { data: docTypes } = useDocumentTypes();
   const { data: contractors } = useContractors();
   const { data: categories } = useCategories();
@@ -114,11 +94,22 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
     resolver: zodResolver(documentFormSchema),
   });
 
-  const [amountNet, documentTypeId, contractorId, categoryId, issueDate, dueDate] =
+  const [
+    amountNet,
+    amountVat,
+    currency,
+    documentTypeId,
+    contractorId,
+    categoryId,
+    issueDate,
+    dueDate,
+  ] =
     useWatch({
       control,
       name: [
         "amountNet",
+        "amountVat",
+        "currency",
         "documentTypeId",
         "contractorId",
         "categoryId",
@@ -127,23 +118,21 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
       ],
     });
 
-  function recalculateAmounts(netValue: string, rateValue: string) {
-    try {
-      parsePercentage(rateValue);
-      setValue("amountVat", calculateVatAmount(netValue, rateValue), {
-        shouldValidate: true,
-      });
-      setValue("amountGross", calculateGrossFromRate(netValue, rateValue), {
-        shouldValidate: true,
-      });
-      setVatRateError(null);
-    } catch (error) {
-      setValue("amountVat", "", { shouldValidate: true });
-      setValue("amountGross", "", { shouldValidate: true });
-      setVatRateError(
-        error instanceof Error ? error.message : "Nieprawidłowa stawka VAT",
-      );
-    }
+  function handleAmountChange(field: keyof AmountFields, value: string) {
+    const next = recalculateAmounts(
+      {
+        amountNet: amountNet ?? "",
+        amountVat: amountVat ?? "",
+        vatRate,
+        [field]: value,
+      },
+      field,
+    );
+    setVatRate(next.vatRate);
+    setValue("amountNet", next.amountNet, { shouldValidate: true });
+    setValue("amountVat", next.amountVat, { shouldValidate: true });
+    setValue("amountGross", next.amountGross, { shouldValidate: true });
+    setAmountError(next.error);
   }
 
   useEffect(() => {
@@ -158,6 +147,7 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
         amountNet: String(editDocument.amountNet),
         amountVat: String(editDocument.amountVat),
         amountGross: String(editDocument.amountGross),
+        currency: editDocument.currency,
         bankAccountNumber: editDocument.bankAccountNumber || "",
         categoryId: (raw.categoryId as string) || null,
       });
@@ -171,6 +161,7 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
         amountNet: "0.00",
         amountVat: "0.00",
         amountGross: "0.00",
+        currency: "PLN",
         bankAccountNumber: "",
         categoryId: null,
       });
@@ -292,7 +283,7 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="document-amount-net">Netto <span className="text-destructive">*</span></Label>
               <Input
@@ -300,49 +291,46 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
                 type="text"
                 inputMode="decimal"
                 placeholder="0,00"
-                {...register("amountNet", {
-                  onChange: (event) =>
-                    recalculateAmounts(
-                      event.target.value,
-                      vatRate,
-                    ),
-                })}
+                value={amountNet ?? ""}
+                onChange={(event) => handleAmountChange("amountNet", event.target.value)}
               />
               {errors.amountNet && (
                 <p className="text-xs text-destructive">{errors.amountNet.message}</p>
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="document-vat-rate">
-                VAT (%) <span className="text-destructive">*</span>
-              </Label>
-              <div className="relative">
-                <Input
-                  id="document-vat-rate"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="23"
-                  required
-                  className="pr-8 tabular-nums"
-                  value={vatRate}
-                  onChange={(event) => {
-                    setVatRate(event.target.value);
-                    recalculateAmounts(amountNet || "", event.target.value);
-                  }}
-                />
-                <span
-                  className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground"
-                  aria-hidden="true"
-                >
-                  %
-                </span>
-              </div>
-              {vatRateError && (
-                <p className="text-xs text-destructive">{vatRateError}</p>
-              )}
-              <input type="hidden" {...register("amountVat")} />
+              <Label htmlFor="document-currency">Waluta</Label>
+              <CurrencySelect
+                id="document-currency"
+                value={currency ?? "PLN"}
+                onChange={(value) => setValue("currency", value, { shouldValidate: true })}
+              />
             </div>
             <div className="space-y-1">
+              <Label htmlFor="document-vat-rate">Stawka VAT (%)</Label>
+              <Input
+                id="document-vat-rate"
+                type="text"
+                inputMode="decimal"
+                placeholder="kilka stawek"
+                className="tabular-nums"
+                value={vatRate}
+                onChange={(event) => handleAmountChange("vatRate", event.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="document-amount-vat">Kwota VAT <span className="text-destructive">*</span></Label>
+              <Input
+                id="document-amount-vat"
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                className="tabular-nums"
+                value={amountVat ?? ""}
+                onChange={(event) => handleAmountChange("amountVat", event.target.value)}
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="document-amount-gross">Brutto <span className="text-destructive">*</span></Label>
               <Input
                 id="document-amount-gross"
@@ -353,8 +341,11 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
               />
             </div>
           </div>
+          {amountError && (
+            <p className="text-xs text-destructive" role="alert">{amountError}</p>
+          )}
           <p className="text-xs text-muted-foreground">
-            Kwota VAT i Brutto są wyliczane automatycznie na podstawie Netto i stawki VAT.
+            Stawka wylicza kwotę VAT. Przy kilku stawkach na fakturze wpisz samą kwotę VAT.
           </p>
 
           <div className="space-y-1">
@@ -363,15 +354,10 @@ export function DocumentFormSheet({ open, onClose, editDocument }: Props) {
               id="document-bank-account"
               {...register("bankAccountNumber")}
               placeholder="00 0000 0000 0000 0000 0000 0000"
-              maxLength={32}
-              onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, "").slice(0, 26);
-                let fmt = digits.slice(0, 2);
-                for (let i = 2; i < digits.length; i += 4) {
-                  fmt += " " + digits.slice(i, i + 4);
-                }
-                setValue("bankAccountNumber", fmt);
-              }}
+              maxLength={42}
+              onChange={(e) =>
+                setValue("bankAccountNumber", formatBankAccountInput(e.target.value))
+              }
             />
           </div>
 

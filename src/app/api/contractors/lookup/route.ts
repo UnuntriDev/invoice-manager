@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateNip } from "@/lib/validators/nip";
-import { validateBankAccount } from "@/lib/validators/iban";
+import { normalizeBankAccount, validateBankAccount } from "@/lib/validators/iban";
 import {
   checkBankAccount,
   lookupNip,
@@ -59,8 +59,8 @@ export async function GET(request: NextRequest) {
   try {
     if (accountRaw !== null) {
       // Endpoint MF przyjmuje 26-cyfrowy NRB bez prefiksu kraju.
-      const account = accountRaw.replace(/\s/g, "").replace(/^PL/i, "");
-      if (!validateBankAccount(account).valid) {
+      const account = normalizeBankAccount(accountRaw);
+      if (!/^\d{26}$/.test(account) || !validateBankAccount(account).valid) {
         return NextResponse.json(
           { error: "Nieprawidłowy numer rachunku bankowego" },
           { status: 400 },
